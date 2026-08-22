@@ -1,0 +1,223 @@
+<script setup lang="ts">
+// 只负责展示和收集输入,所有协议/网络逻辑都在 useChat 里(CLAUDE.md 硬性边界)
+const { messages, streaming, send, stop, reset } = useChat()
+
+const draft = ref('')
+const listRef = ref<HTMLElement | null>(null)
+
+async function handleSend() {
+  const text = draft.value
+  if (!text.trim() || streaming.value) return
+  draft.value = ''
+  await send(text)
+}
+
+// 新消息或流式追加时滚动条贴底。用 deep watch 最简单;
+// 数据量大时可优化成只 watch 最后一条的长度,这里规模小不值得
+watch(
+  messages,
+  async () => {
+    await nextTick()
+    listRef.value?.scrollTo({ top: listRef.value.scrollHeight })
+  },
+  { deep: true },
+)
+</script>
+
+<template>
+  <div class="chat">
+    <header class="chat-header">
+      <div>
+        <h1>chipRunner</h1>
+        <span class="hint">GLM 流式对话 · Enter 发送,Shift + Enter 换行</span>
+      </div>
+      <button v-if="messages.length" class="ghost-btn" @click="reset">清空</button>
+    </header>
+
+    <div ref="listRef" class="chat-list">
+      <p v-if="!messages.length" class="empty">
+        发一条消息试试。重点观察:回复是一小段一小段「流」出来的,不是一次性出现 —— 这就是 SSE。
+        如果模型先输出灰色思考段,那就是 reasoning_content,和正文走的是两个字段。
+      </p>
+
+      <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
+        <details
+          v-if="m.reasoning"
+          class="reasoning"
+          :open="streaming && i === messages.length - 1"
+        >
+          <summary>思考过程</summary>
+          <pre>{{ m.reasoning }}</pre>
+        </details>
+        <div class="bubble">
+          <pre class="content">{{ m.content || (streaming && i === messages.length - 1 ? '…' : '') }}</pre>
+          <p v-if="m.error" class="error">{{ m.error }}</p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="chat-input">
+      <textarea
+        v-model="draft"
+        rows="2"
+        placeholder="输入消息…"
+        :disabled="streaming"
+        @keydown.enter.exact.prevent="handleSend"
+      />
+      <button v-if="streaming" class="stop-btn" @click="stop">停止</button>
+      <button v-else class="send-btn" :disabled="!draft.trim()" @click="handleSend">发送</button>
+    </footer>
+  </div>
+</template>
+
+<style scoped>
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px;
+  gap: 12px;
+}
+
+.chat-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e4e7ec;
+}
+.chat-header h1 {
+  font-size: 18px;
+}
+.hint {
+  font-size: 12px;
+  color: #86909c;
+}
+.ghost-btn {
+  border: none;
+  background: none;
+  color: #86909c;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ghost-btn:hover {
+  color: #1f2329;
+}
+
+.chat-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.empty {
+  margin: auto;
+  max-width: 420px;
+  color: #86909c;
+  font-size: 13px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+.msg {
+  display: flex;
+  flex-direction: column;
+  max-width: 85%;
+}
+.msg.user {
+  align-self: flex-end;
+}
+.msg.assistant {
+  align-self: flex-start;
+}
+
+.bubble {
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.msg.user .bubble {
+  background: #3370ff;
+  color: #fff;
+}
+.msg.assistant .bubble {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+}
+.content {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  margin: 0;
+}
+.error {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #f53f3f;
+}
+
+.reasoning {
+  font-size: 12px;
+  color: #86909c;
+  margin-bottom: 4px;
+}
+.reasoning summary {
+  cursor: pointer;
+  user-select: none;
+}
+.reasoning pre {
+  margin: 6px 0;
+  padding: 8px 10px;
+  background: #f2f3f5;
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  line-height: 1.6;
+}
+
+.chat-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.chat-input textarea {
+  flex: 1;
+  resize: none;
+  border: 1px solid #e4e7ec;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  line-height: 1.5;
+  outline: none;
+}
+.chat-input textarea:focus {
+  border-color: #3370ff;
+}
+.send-btn,
+.stop-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.send-btn {
+  background: #3370ff;
+  color: #fff;
+}
+.send-btn:disabled {
+  background: #94bfff;
+  cursor: not-allowed;
+}
+.stop-btn {
+  background: #f2f3f5;
+  color: #1f2329;
+  border: 1px solid #e4e7ec;
+}
+</style>
