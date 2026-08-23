@@ -11,6 +11,19 @@ export interface ChatMessage {
   error?: string
 }
 
+// 持久化契约在 app/types/session.ts;类型要显式 import,自动导入只覆盖「值」不覆盖「类型」
+import type { StoredMessage, StoredSession } from '~/types/session'
+
+/**
+ * 「有效消息」的唯一定义:报错的不算、空占位不算,只留 role/content 瘦身版。
+ * 发给模型的上下文和落盘的内容共用这一条规则 —— 一处定义,两处使用,改就一起变。
+ */
+function effectiveMessages(list: ChatMessage[]): StoredMessage[] {
+  return list
+    .filter((m) => !m.error && m.content)
+    .map(({ role, content }) => ({ role, content }))
+}
+
 /** 解析一行 SSE:`data: {...}` → 对象;[DONE]、空行、半截 JSON 一律返回 null */
 function parseSseLine(line: string): any | null {
   if (!line.startsWith('data:')) return null
@@ -29,6 +42,32 @@ export function useChat() {
   const streaming = ref(false)
   let controller: AbortController | null = null
 
+  // 当前持久化会话。null = 没有历史可恢复;id/createdAt 在首次落盘时定下,之后一直复用
+  let session: StoredSession | null = null
+
+  // 恢复历史会话。放 onMounted 而不是 setup 顶层,两个原因:
+  // 1. onMounted 只在浏览器执行,天然避开 SSR 期没有 localStorage 的问题
+  // 2. SSR 首屏已经用空列表渲染过了,水合完成后再填数据,避免服务端/客户端 DOM 对不上(水合不匹配)
+  onMounted(() => {
+    session = loadSession()
+    if (!session) return
+    // StoredMessage 是 ChatMessage 的形状子集,直接平铺即可;
+    // reasoning 按契约不持久化,恢复出的历史没有思考段,折叠区自然不渲染 —— 有意为之
+    messages.value = session.messages.map(({ role, content }) => ({ role, content }))
+  })
+
+  /** 把当前对话瘦身后落盘;读写在 sessionStore(utils/,自动导入,无需 import) */
+  function persist() {
+    session = {
+      id: session?.id ?? crypto.randomUUID(),
+      createdAt: session?.createdAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      version: SESSION_VERSION,
+      messages: effectiveMessages(messages.value),
+    }
+    saveSession(session)
+  }
+
   /** 发送一条用户消息,并流式接收回复 */
   async function send(text: string) {
     const input = text.trim()
@@ -45,10 +84,8 @@ export function useChat() {
     controller = new AbortController()
 
     try {
-      // 组装多轮上下文:只带 role/content,排除空占位、报错消息和 reasoning
-      const history = messages.value
-        .filter((m) => !m.error && m.content)
-        .map(({ role, content }) => ({ role, content }))
+      // 组装多轮上下文:规则和落盘共用 effectiveMessages —— 有效消息的定义只有一份
+      const history = effectiveMessages(messages.value)
 
       const res = await fetch('/api/chat', {
         method: 'POST',
@@ -118,6 +155,8 @@ export function useChat() {
     } finally {
       streaming.value = false
       controller = null
+      // 一轮流式结束(成功/中断/失败)后落盘:失败消息会被过滤掉,失败前的轮次照存
+      persist()
     }
   }
 
@@ -126,10 +165,12 @@ export function useChat() {
     controller?.abort()
   }
 
-  /** 清空会话 */
+  /** 清空会话:内存和 localStorage 一起清,下次落盘会是全新 id */
   function reset() {
     if (streaming.value) stop()
     messages.value = []
+    clearSession()
+    session = null
   }
 
   return { messages, streaming, send, stop, reset }

@@ -37,18 +37,21 @@
 2. 涉及的路径手动验证过(页面交互或 `curl` 验证 `/api/chat`)
 3. Diff 没有超出任务范围
 
-## 路线图(做新能力前先更新这里)
+## 路线图(顺序即优先级,做新能力前先更新这里)
 
+### 功能路线
 - [x] SSE 流式渲染 + 中断(AbortController)+ reasoning 思考段折叠展示
+- [x] 会话持久化(2026-08-23):type-first 作业①,契约在 `app/types/session.ts`(原稿与定稿的对照在 git 历史);实现 = `app/utils/sessionStore.ts`(读写 + unknown 类型守卫 + 版本检查)+ useChat 挂 onMounted 恢复、每轮流式结束落盘、reset 清空;localStorage 起步,浏览器实测通过(恢复/无水合警告/清空)。数据库明确不学
+- [ ] **runtimeConfig 迁移 ← 当前**:process.env → useRuntimeConfig + NUXT_ 环境变量约定
+- [ ] Markdown 渲染(优先手写最小解析,不够再引 markdown-it)
+- [ ] Tool Calling 结果的卡片式呈现(差异化核心)
+- [ ] 多轮上下文裁剪策略(超出窗口时怎么裁、裁多少)
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入
 - [x] server/api 服务端路由 + Nitro(defineEventHandler / createError / 返回原生 Response)
 - [x] pages/ 路由与 layouts 布局(2026-08-23:app.vue 拆为双出口 + default 壳 + index 页,行为零变化,已验证)
+- [x] SSR 端别判断 + 水合时序(2026-08-23:持久化恢复为何放 onMounted;`import.meta.server` 判断运行端;utils/ 自动导入)
 - [ ] useFetch / useAsyncData(Nuxt 数据层,和裸 fetch 的本质区别)
 - [ ] runtimeConfig(比 process.env 更 Nuxt 的配置注入方式)
 - [ ] middleware / plugins / useHead
-- [ ] Markdown 渲染(优先手写最小解析,不够再引 markdown-it)
-- [ ] Tool Calling 结果的卡片式呈现
-- [ ] 会话持久化(localStorage,再到服务端)
-- [ ] 多轮上下文裁剪策略(超出窗口时怎么裁、裁多少)
