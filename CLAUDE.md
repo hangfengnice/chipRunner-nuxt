@@ -44,7 +44,7 @@
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入
 - [x] server/api 服务端路由 + Nitro(defineEventHandler / createError / 返回原生 Response)
-- [ ] pages/ 路由与 layouts 布局
+- [x] pages/ 路由与 layouts 布局(2026-08-23:app.vue 拆为双出口 + default 壳 + index 页,行为零变化,已验证)
 - [ ] useFetch / useAsyncData(Nuxt 数据层,和裸 fetch 的本质区别)
 - [ ] runtimeConfig(比 process.env 更 Nuxt 的配置注入方式)
 - [ ] middleware / plugins / useHead
