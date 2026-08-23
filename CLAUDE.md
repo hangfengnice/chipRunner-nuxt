@@ -17,7 +17,7 @@
 - `app/components/ChatWindow.vue` — 聊天界面,只管展示和收集输入
 - `app/composables/useChat.ts` — 聊天状态机,**全项目唯一允许解析 SSE 协议的地方**
 - `server/api/chat.post.ts` — SSE 网关:校验入参、调 GLM 的 **Anthropic 兼容端点**、流式转发;**密钥只在这里读取**
-- `.env` — GLM_API_KEY 等,永不进仓库
+- `.env` — NUXT_GLM_API_KEY 等(NUXT_ 前缀 = 注入 runtimeConfig),永不进仓库
 
 ## 常用命令
 
@@ -26,7 +26,7 @@
 
 ## 硬性边界(每次任务都必须遵守)
 
-- 密钥只从 `process.env` 读取,任何密钥、Bearer token 不得出现在 `app/` 目录或前端请求里
+- 密钥只经 `runtimeConfig`(私有区,不进 `public/`)在 `server/` 读取,任何密钥、Bearer token 不得出现在 `app/` 目录或前端请求里
 - SSE 解析、fetch 流式读取只写在 `useChat.ts`;组件要数据只用它暴露的接口
 - 不改 `.nuxt/`、`node_modules/`、`pnpm-lock.yaml`(除非明确要求升级依赖)
 - 引入新依赖前先说明理由,能用手写实现的优先手写(这是学习项目)
@@ -43,8 +43,8 @@
 ### 功能路线
 - [x] SSE 流式渲染 + 中断(AbortController)+ reasoning 思考段折叠展示
 - [x] 会话持久化(2026-08-23):type-first 作业①,契约在 `app/types/session.ts`(原稿与定稿的对照在 git 历史);实现 = `app/utils/sessionStore.ts`(读写 + unknown 类型守卫 + 版本检查)+ useChat 挂 onMounted 恢复、每轮流式结束落盘、reset 清空;localStorage 起步,浏览器实测通过(恢复/无水合警告/清空)。数据库明确不学
-- [ ] **runtimeConfig 迁移 ← 当前**:process.env → useRuntimeConfig + NUXT_ 环境变量约定
-- [ ] Markdown 渲染(优先手写最小解析,不够再引 markdown-it)
+- [x] runtimeConfig 迁移(2026-08-23):process.env 直读 → nuxt.config `runtimeConfig` + `NUXT_GLM_*` 环境变量约定;curl 实测 key 注入链通、build 过。坑已注释在代码里:env 注入值永远是字符串
+- [ ] **Markdown 渲染 ← 当前**:优先手写最小解析,不够再引 markdown-it
 - [ ] Tool Calling 结果的卡片式呈现(差异化核心)
 - [ ] 多轮上下文裁剪策略(超出窗口时怎么裁、裁多少)
 
@@ -54,5 +54,5 @@
 - [x] pages/ 路由与 layouts 布局(2026-08-23:app.vue 拆为双出口 + default 壳 + index 页,行为零变化,已验证)
 - [x] SSR 端别判断 + 水合时序(2026-08-23:持久化恢复为何放 onMounted;`import.meta.server` 判断运行端;utils/ 自动导入)
 - [ ] useFetch / useAsyncData(Nuxt 数据层,和裸 fetch 的本质区别)
-- [ ] runtimeConfig(比 process.env 更 Nuxt 的配置注入方式)
+- [x] runtimeConfig(2026-08-23:私有/公共分区、NUXT_ 驼峰映射、env 注入值恒为 string 的坑)
 - [ ] middleware / plugins / useHead

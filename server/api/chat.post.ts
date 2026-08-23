@@ -1,6 +1,6 @@
 // SSE 网关:把前端消息转发给 GLM 的 Anthropic 兼容端点,再把流式响应原样推回浏览器。
 // 为什么不让前端直连 GLM:密钥进了前端代码等于公开;而且留这层网关,
-// 以后换模型供应商只需改 GLM_BASE_URL,前端一行不动。
+// 以后换模型供应商只需改 NUXT_GLM_BASE_URL,前端一行不动。
 // 这里只做「校验 + 协议转换 + 转发」,不解析 SSE 内容 —— 协议解析统一在前端 useChat 里。
 // (defineEventHandler / createError / readBody 是 Nitro 自动导入的,无需 import)
 
@@ -42,19 +42,24 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const apiKey = process.env.GLM_API_KEY
-  if (!apiKey) {
+  // 运行时配置:结构来自 nuxt.config 的 runtimeConfig,环境变量按 NUXT_ 前缀约定覆盖。
+  // 和直读 process.env 相比:①结构+默认值集中在 nuxt.config 一眼可见;
+  // ②类型自动生成(cfg.glm.apiKey 有类型提示);③私有/公共边界由框架保证
+  // (useRuntimeConfig 传入 event,按请求取配置,Nitro 自动导入)
+  const cfg = useRuntimeConfig(event).glm
+
+  if (!cfg.apiKey) {
     throw createError({
       statusCode: 500,
-      message: '服务端缺少 GLM_API_KEY,请在 .env 配置后重启 dev',
+      message: '服务端缺少 apiKey,请在 .env 配置 NUXT_GLM_API_KEY 后重启 dev',
     })
   }
 
-  const baseUrl =
-    process.env.GLM_BASE_URL || 'https://open.bigmodel.cn/api/anthropic'
-  const model = process.env.GLM_MODEL || 'glm-5.3'
-  // Anthropic 协议的 max_tokens 是必填项,和 OpenAI 的"可选项"不同
-  const maxTokens = Number(process.env.GLM_MAX_TOKENS) || 1024
+  const { apiKey, baseUrl, model } = cfg
+  // 经典坑:环境变量注入的值永远是字符串!类型标注说 maxTokens 是 number,
+  // 但被 NUXT_GLM_MAX_TOKENS 覆盖后实际是 "2048" 这样的 string —— runtimeConfig
+  // 不做类型转换,Number() 这层防御不能省
+  const maxTokens = Number(cfg.maxTokens) || 1024
 
   // 必须用原生 fetch:只有它能拿到 ReadableStream 逐块读取。
   // ofetch($fetch)默认会把响应读成完整字符串,流式会被"攒齐了一次吐出"

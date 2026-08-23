@@ -1,5 +1,17 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
-  devtools: { enabled: true }
+  devtools: { enabled: true },
+
+  // 运行时配置:结构 + 默认值集中在这里,环境变量按 NUXT_ 约定注入
+  // (NUXT_GLM_API_KEY → glm.apiKey,下划线按驼峰拆)。故意不放在 public 下:
+  // public 里的键会被打进客户端包,密钥留在私有区 = 框架级保证它永远出不了服务端
+  runtimeConfig: {
+    glm: {
+      apiKey: '', // 必填,无默认值;dev 由 .env 的 NUXT_GLM_API_KEY 注入
+      baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+      model: 'glm-5.3',
+      maxTokens: 1024,
+    },
+  },
 })
