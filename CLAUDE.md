@@ -40,6 +40,8 @@
 
 ## 路线图(顺序即优先级,做新能力前先更新这里)
 
+> 学习内容的完整索引(已覆盖知识点 / 后续路线 / 复习锚点)见 **`docs/learning-map.md`**,每完成一项同步更新。
+
 ### 功能路线
 - [x] SSE 流式渲染 + 中断(AbortController)+ reasoning 思考段折叠展示
 - [x] 会话持久化(2026-08-23):type-first 作业①,契约在 `app/types/session.ts`(原稿与定稿的对照在 git 历史);实现 = `app/utils/sessionStore.ts`(读写 + unknown 类型守卫 + 版本检查)+ useChat 挂 onMounted 恢复、每轮流式结束落盘、reset 清空;localStorage 起步,浏览器实测通过(恢复/无水合警告/清空)。数据库明确不学
