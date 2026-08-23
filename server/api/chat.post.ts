@@ -19,9 +19,15 @@ export default defineEventHandler(async (event) => {
   const system: string[] = []
   const messages: { role: string; content: string }[] = []
   for (const m of raw) {
-    const roleOk = m && typeof m.content === 'string' && (VALID_ROLES.has(m.role) || m.role === 'system')
+    const roleOk =
+      m &&
+      typeof m.content === 'string' &&
+      (VALID_ROLES.has(m.role) || m.role === 'system')
     if (!roleOk) {
-      throw createError({ statusCode: 400, message: 'message 结构不合法,需要 { role, content }' })
+      throw createError({
+        statusCode: 400,
+        message: 'message 结构不合法,需要 { role, content }',
+      })
     }
     if (m.role === 'system') {
       if (m.content) system.push(m.content)
@@ -30,15 +36,22 @@ export default defineEventHandler(async (event) => {
     }
   }
   if (messages.length === 0) {
-    throw createError({ statusCode: 400, message: '除 system 外至少要有一条消息' })
+    throw createError({
+      statusCode: 400,
+      message: '除 system 外至少要有一条消息',
+    })
   }
 
   const apiKey = process.env.GLM_API_KEY
   if (!apiKey) {
-    throw createError({ statusCode: 500, message: '服务端缺少 GLM_API_KEY,请在 .env 配置后重启 dev' })
+    throw createError({
+      statusCode: 500,
+      message: '服务端缺少 GLM_API_KEY,请在 .env 配置后重启 dev',
+    })
   }
 
-  const baseUrl = process.env.GLM_BASE_URL || 'https://open.bigmodel.cn/api/anthropic'
+  const baseUrl =
+    process.env.GLM_BASE_URL || 'https://open.bigmodel.cn/api/anthropic'
   const model = process.env.GLM_MODEL || 'glm-5.3'
   // Anthropic 协议的 max_tokens 是必填项,和 OpenAI 的"可选项"不同
   const maxTokens = Number(process.env.GLM_MAX_TOKENS) || 1024

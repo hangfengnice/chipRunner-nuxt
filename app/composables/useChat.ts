@@ -47,7 +47,7 @@ export function useChat() {
     try {
       // 组装多轮上下文:只带 role/content,排除空占位、报错消息和 reasoning
       const history = messages.value
-        .filter(m => !m.error && m.content)
+        .filter((m) => !m.error && m.content)
         .map(({ role, content }) => ({ role, content }))
 
       const res = await fetch('/api/chat', {
