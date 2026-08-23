@@ -31,7 +31,7 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 ### Nuxt 篇
 
 - **app/ 目录结构 + 自动导入**:components/ composables/ utils/ 里的东西免 import;自动导入只覆盖「值」,类型仍要 `import type`
-- **server/api + Nitro**:`defineEventHandler` / `createError` / `readBody` / 返回原生 `Response`(流式转发的关键)
+- **server/api + Nitro**:Nitro = Nuxt 的服务端引擎(HTTP 服务器 + server/ 文件路由 + SSR 执行 + 打包部署产物),内含 h3 HTTP 工具库;`defineEventHandler` / `createError` / `readBody` / 返回原生 `Response`(流式转发的关键);`chat.post.ts` 的 `.post` 后缀 = 只认 POST 的路由约定;`.output/server/index.mjs` 就是它打出的独立服务器
 - **pages/ 路由 + layouts 布局**:app.vue 双出口、default 壳、index 页
 - **nuxt.config 三层配置**(讲课已覆盖):顶层常量 / runtimeConfig / 环境变量,谁在构建期生效、谁在运行时生效
 - **runtimeConfig**:配置 schema 集中在 nuxt.config;`NUXT_GLM_API_KEY → glm.apiKey` 驼峰映射;不进 `public:` = 永不出服务端(框架级保证);**坑:env 注入值永远是字符串**,类型标注不会替你转换
