@@ -10,7 +10,7 @@
 
 Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic 兼容端点**(套餐只覆盖 `/api/anthropic`,OpenAI 端点 `/api/paas/v4` 走按量余额会报 1113——所以全链路走 Anthropic 协议,零成本)。
 
-全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入**。进度 commit:`0d6b0ac`。
+全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)**。进度 commit:`bf36086`。
 
 ---
 
@@ -23,6 +23,7 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | StoredSession 契约(作业①原稿→定稿) | `a915428` → `2e07d8d` | 类型契约设计,两版对照是现成的 TS 教材 |
 | 会话持久化(localStorage) | `328f241` | SSR 水合、类型守卫、外部输入验形 |
 | runtimeConfig 迁移 | `0d6b0ac` | 配置注入、私有/公共边界、编译期防线 |
+| Markdown 渲染 + XSS 防御 | `bf36086` | 两遍解析、白名单 by construction、:deep 穿透 |
 
 ---
 
@@ -63,6 +64,17 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **命名规范**:类型 PascalCase、字段 camelCase、同名不同形的类型撞车问题
 - **runtimeConfig 的 string 坑**:类型说 number、运行时是 "2048" —— 类型标注不等于运行时保证,防御性转换不能省
 
+### Markdown 与 XSS 安全篇(2026-08-24,`app/utils/markdown.ts`)
+
+- **两遍解析结构**:先块级(围栏代码块/标题/列表/段落)后行内(加粗/行内代码/链接)——所有 Markdown 引擎的骨架;代码块必须第一遍整体摘出,否则里面的 `#`、`**` 会被当语法吃掉
+- **白名单 by construction**:所有原文先整体 HTML 转义,再只往输出塞自己构造的标签 → 输出里不可能出现没写过的标签;反面是黑名单「删掉危险的」,永远列不全
+- **链接协议白名单**:URL 只放行 http/https,`javascript:alert(1)` 在这里被挡
+- **占位符防规则污染**:行内代码先摘出、用 `\u0000` 边界占位,其余规则跑完再放回;顺带一课——源码里不埋不可见字符,要写显式 `\u0000` 转义
+- **localStorage 注入实测**:假会话塞 `<script>`/`onerror` → 恢复渲染 **0 个元素被执行**、以纯文本展示,同条消息 Markdown 照常工作。三层各司其职:类型守卫验「形状」,内容当「数据」,渲染层转义
+- **v-html 与 scoped CSS**:v-html 塞入的节点不带 scoped 属性,样式必须 `:deep()` 穿透才选得中
+- **存原文、渲染时解析**:持久化只存 Markdown 原文(数据与呈现分离);流式期间每个 chunk 重渲,残缺 markdown 宽容(未闭合围栏当代码、未闭合 `**` 显字面量)
+- **分界判断**:需要表格/嵌套列表/引用块时换 markdown-it;之前手写覆盖 GLM 日常输出的 95%
+
 ### 架构 / 工程篇(CLAUDE.md 硬性边界的设计思想)
 
 - **密钥网关模式**:前端永不直连模型,密钥只出现在 server/,换供应商只改配置
@@ -75,30 +87,24 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 
 ## 四、后续路线(顺序即优先级)
 
-### 1. Markdown 渲染 ← 当前
-
-- **块级 vs 行级两遍解析**:先按空行切块(标题/列表/代码块/段落),再在行内处理(`\`\`代码\`\``、加粗)——所有 Markdown 引擎的骨架结构
-- **v-html 与 XSS(安全大课)**:为什么要白名单消毒、直接渲染用户/模型输出会发生什么
-- **手写 vs 引库的分界**:最小解析器写到什么程度就该换 markdown-it(和「数据库不学」同一套分层判断)
-
-### 2. Tool Calling 结果的卡片化呈现(差异化核心)
+### 1. Tool Calling 结果的卡片化呈现 ← 当前(差异化核心)
 
 - Anthropic 的 `tool_use` / `tool_result` 事件流长什么样,流式中和文本 delta 怎么交织
 - 工具卡片组件设计:入参、执行状态、结果的分层展示
 - 前端如何声明工具、网关如何转发工具定义
 
-### 3. 多轮上下文裁剪
+### 2. 多轮上下文裁剪
 
 - token 窗口是什么、为什么必须裁
 - 裁剪策略:保头(system)/ 保尾(近期)/ 中间摘要;预算怎么算
 - 和持久化的联动:恢复的历史会话参与裁剪
 
-### 4. Nuxt 概念清单剩余
+### 3. Nuxt 概念清单剩余
 
 - **useFetch / useAsyncData**:Nuxt 数据层,和裸 fetch 的本质区别(SSR 期数据获取 + payload 序列化带给客户端 + 去重)
 - **middleware / plugins / useHead**:路由守卫、应用级初始化、SEO 头注入
 
-### 5. 远期候选(做不做到时候再定)
+### 4. 远期候选(做不做到时候再定)
 
 - 多会话列表(StoredSession 的 id/version 字段就是为这天铺的路)
 - 部署实战:preset、生产环境变量注入 runtimeConfig(验证「运行时配置」的真正价值)
