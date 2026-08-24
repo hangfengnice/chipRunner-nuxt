@@ -46,8 +46,8 @@
 - [x] SSE 流式渲染 + 中断(AbortController)+ reasoning 思考段折叠展示
 - [x] 会话持久化(2026-08-23):type-first 作业①,契约在 `app/types/session.ts`(原稿与定稿的对照在 git 历史);实现 = `app/utils/sessionStore.ts`(读写 + unknown 类型守卫 + 版本检查)+ useChat 挂 onMounted 恢复、每轮流式结束落盘、reset 清空;localStorage 起步,浏览器实测通过(恢复/无水合警告/清空)。数据库明确不学
 - [x] runtimeConfig 迁移(2026-08-23):process.env 直读 → nuxt.config `runtimeConfig` + `NUXT_GLM_*` 环境变量约定;curl 实测 key 注入链通、build 过。坑已注释在代码里:env 注入值永远是字符串
-- [ ] **Markdown 渲染 ← 当前**:优先手写最小解析,不够再引 markdown-it
-- [ ] Tool Calling 结果的卡片式呈现(差异化核心)
+- [x] Markdown 渲染(2026-08-24):手写最小解析器 `app/utils/markdown.ts`(块级/行内两遍;escape-then-construct 白名单,输出只含自己构造的标签;流式残缺宽容);localStorage 注入 `<script>`/`onerror` 实测 0 元素执行;分界:需要表格/嵌套列表/引用块时再引 markdown-it
+- [ ] **Tool Calling 结果的卡片式呈现 ← 当前**:差异化核心
 - [ ] 多轮上下文裁剪策略(超出窗口时怎么裁、裁多少)
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)

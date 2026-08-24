@@ -50,7 +50,18 @@ watch(
           <pre>{{ m.reasoning }}</pre>
         </details>
         <div class="bubble">
-          <pre class="content">{{ m.content || (streaming && i === messages.length - 1 ? '…' : '') }}</pre>
+          <!-- 用户消息保持纯文本插值:{{ }} 自动做 HTML 转义,天然免疫 XSS -->
+          <pre v-if="m.role === 'user'" class="content">{{ m.content }}</pre>
+          <!-- 助手消息渲染 Markdown:renderMarkdown 的输出只含白名单标签,可安全进 v-html -->
+          <div
+            v-else
+            class="md"
+            v-html="m.content
+              ? renderMarkdown(m.content)
+              : streaming && i === messages.length - 1
+                ? '…'
+                : ''"
+          ></div>
           <p v-if="m.error" class="error">{{ m.error }}</p>
         </div>
       </div>
@@ -153,6 +164,75 @@ watch(
   word-break: break-word;
   font-family: inherit;
   margin: 0;
+}
+
+/* ---- Markdown 内容(助手消息) ----
+   坑:v-html 塞进来的节点没经过模板编译,不带 scoped 属性,
+   直接写 .md code 选不中,必须 :deep() 穿透 —— scoped CSS 与 v-html 的经典冲突 */
+.md {
+  word-break: break-word;
+}
+.md :deep(p) {
+  margin: 0 0 8px;
+}
+.md :deep(:last-child) {
+  margin-bottom: 0;
+}
+.md :deep(h1),
+.md :deep(h2),
+.md :deep(h3),
+.md :deep(h4),
+.md :deep(h5),
+.md :deep(h6) {
+  margin: 10px 0 6px;
+  line-height: 1.4;
+}
+.md :deep(h1) {
+  font-size: 18px;
+}
+.md :deep(h2) {
+  font-size: 17px;
+}
+.md :deep(h3) {
+  font-size: 16px;
+}
+.md :deep(h4),
+.md :deep(h5),
+.md :deep(h6) {
+  font-size: 15px;
+}
+.md :deep(ul),
+.md :deep(ol) {
+  margin: 0 0 8px;
+  padding-left: 1.3em;
+}
+.md :deep(li) {
+  margin: 2px 0;
+}
+/* 行内代码:气泡里的浅灰小药丸 */
+.md :deep(code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  background: #f2f3f5;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+/* 代码块:整块浅灰,横向滚动,不换行(代码换行会把缩进结构毁掉) */
+.md :deep(.md-code) {
+  background: #f2f3f5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 8px;
+  overflow-x: auto;
+}
+.md :deep(.md-code code) {
+  background: none;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.md :deep(a) {
+  color: #3370ff;
 }
 .error {
   margin-top: 6px;
