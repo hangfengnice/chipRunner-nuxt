@@ -7,6 +7,7 @@
 > 上下文裁剪的实现记录(含暗号遗忘实验等验证故事)见 [上下文裁剪实现记录](./上下文裁剪实现记录.md)(2026-08-29)。
 > 状态面板的实现记录(含 onMounted vs useFetch 对照实验)见 [状态面板实现记录](./状态面板实现记录.md)(2026-08-29)。
 > middleware/plugins 的实现记录(含 Nuxt 4 目录坑)见 [middleware-plugins实现记录](./middleware-plugins实现记录.md)(2026-08-29)。
+> 真实天气工具的实现记录(含失败路径与阿斯加德彩蛋)见 [真实天气工具实现记录](./真实天气工具实现记录.md)(2026-08-29)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -32,7 +33,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | Tool Calling 卡片式呈现 | `6f46f7f` | agent loop、块路由、参数分片聚合、三视角类型 |
 | 多轮上下文裁剪 | `e9c0a85` | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
 | 状态面板 + useFetch | `dbc5479` | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
-| middleware / plugins | 本次 | 三种中间件的时序、双端 plugin、Nuxt 4 目录坑 |
+| middleware / plugins | `184186e` | 三种中间件的时序、双端 plugin、Nuxt 4 目录坑 |
+| 真实天气 API | 本次 | 浏览器直连决策、两跳调用、WMO 映射、失败路径 |
 
 ---
 
@@ -95,6 +97,17 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **水合时中间件再执行一次**:SSR 首航 + 客户端水合各跑一遍(双端一致性);SSR console 会转发到浏览器加 `ssr:` 前缀 —— 双端日志一屏看
 - **res 'finish' 事件**:中间件里算耗时要在 `event.node.res.on('finish')` —— 它在响应发完触发,流式请求记到的是整个流周期(实测 POST /api/chat 4.8s)
 - **plugins 何时才真的需要**:接 SDK(地图/监控/i18n)、全局指令、nuxtApp.provide;本项目无真实需求,boot.ts 是诚实的最小样本
+
+### 外部 API 接入篇(utils/tools.ts)
+
+- **「密钥决定请求从哪端发」**:无 key 且 CORS 全开的公开 API(open-meteo)→ 浏览器直连;有 key 的必须过自家 server(密钥出不了服务端)—— 同一原则在架构层的应用
+- **测 CORS 的正确姿势**:带 `Origin` 头发 GET 看响应的 `access-control-allow-origin`;HEAD 请求测不出(那是经验教训)
+- **两跳调用**:城市名 → 坐标(geocoding)→ 天气(forecast),真实网络延迟让 ToolCard 的 running 态真实可见
+- **WMO 天气代码**:国际标准代码,服务端只给数字,语义映射(晴/雨/雷暴)自己兜 —— 外部协议的语义本地化
+- **AbortSignal.timeout(ms)**:AbortController 的静态糖,免手动三件套;超时抛错进 catch 变 failed 卡片
+- **泛型承诺 vs 实际验证**:`fetchJson<T>` 的 T 是「我期望的形状」(as 不是验证);真验证在取字段处(typeof 逐个查)
+- **失败路径闭环**:城市查不到 → throw → failed 卡片 + `is_error: true` 回传 → 模型优雅降级(实测:Floobnark → "虚构城市 🤷")
+- **Network 是 agent loop 的显微镜**:每轮工具调用 = POST /api/chat → geocoding → forecast → POST /api/chat 清晰可见;失败时只有一跳
 
 ### Vue / 浏览器篇
 
