@@ -15,7 +15,9 @@
 - Nuxt 4(`app/` 是前端源码根)+ Vue 3 + TypeScript,Nitro 提供 `server/api`
 - `app/app.vue` — 页面外壳与全局样式
 - `app/components/ChatWindow.vue` — 聊天界面,只管展示和收集输入
-- `app/composables/useChat.ts` — 聊天状态机,**全项目唯一允许解析 SSE 协议的地方**
+- `app/components/ToolCard.vue` — 工具调用卡片:四态状态机可视化,只展示不执行
+- `app/composables/useChat.ts` — 聊天状态机 + agent loop,**全项目唯一允许解析 SSE 协议的地方**
+- `app/utils/tools.ts` — 工具的声明+实现同居(声明发给模型,实现在浏览器本地执行)
 - `server/api/chat.post.ts` — SSE 网关:校验入参、调 GLM 的 **Anthropic 兼容端点**、流式转发;**密钥只在这里读取**
 - `.env` — NUXT_GLM_API_KEY 等(NUXT_ 前缀 = 注入 runtimeConfig),永不进仓库
 
@@ -47,8 +49,8 @@
 - [x] 会话持久化(2026-08-23):type-first 作业①,契约在 `app/types/session.ts`(原稿与定稿的对照在 git 历史);实现 = `app/utils/sessionStore.ts`(读写 + unknown 类型守卫 + 版本检查)+ useChat 挂 onMounted 恢复、每轮流式结束落盘、reset 清空;localStorage 起步,浏览器实测通过(恢复/无水合警告/清空)。数据库明确不学
 - [x] runtimeConfig 迁移(2026-08-23):process.env 直读 → nuxt.config `runtimeConfig` + `NUXT_GLM_*` 环境变量约定;curl 实测 key 注入链通、build 过。坑已注释在代码里:env 注入值永远是字符串
 - [x] Markdown 渲染(2026-08-24):手写最小解析器 `app/utils/markdown.ts`(块级/行内两遍;escape-then-construct 白名单,输出只含自己构造的标签;流式残缺宽容);localStorage 注入 `<script>`/`onerror` 实测 0 元素执行;分界:需要表格/嵌套列表/引用块时再引 markdown-it
-- [ ] **Tool Calling 结果的卡片式呈现 ← 当前**:差异化核心
-- [ ] 多轮上下文裁剪策略(超出窗口时怎么裁、裁多少)
+- [x] Tool Calling 卡片式呈现(2026-08-29):agent loop(useChat 内按 stop_reason=tool_use 循环,上限 5 轮)、input_json_delta 分片聚合、ToolCard 四态卡片(receiving/running/done/failed,进行中自动展开/完成收起);契约 v2(StoredToolCall 持久化,v1 数据平滑迁移);工具声明+实现同居 `app/utils/tools.ts`,网关只校验透传;get_weather 模拟工具实测两圈循环、落盘恢复、running 中间态全通
+- [ ] **多轮上下文裁剪策略 ← 当前**:超出窗口时怎么裁、裁多少(toWire/上下文组装是切入点)
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入

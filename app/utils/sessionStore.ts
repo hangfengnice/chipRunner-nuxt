@@ -3,19 +3,39 @@
 // 放在 utils/ 下会像 composables/ 一样被 Nuxt 自动导入,使用处不需要 import。
 
 import type { StoredMessage, StoredSession } from '~/types/session'
+// StoredToolCall 不直接 import:守卫里用 StoredMessage['toolCalls'] 索引取型,
+// 契约改 toolCalls 类型时这里自动跟上,少一处要同步的地方
 
 const STORAGE_KEY = 'chiprunner:session'
 
-/** 当前代码认识的会话结构版本。契约加/删字段时 +1,loadSession 靠它决定迁移还是丢弃 */
-export const SESSION_VERSION = 1
+/** 当前代码认识的会话结构版本。契约加/删字段时 +1,loadSession 靠它决定迁移还是丢弃
+ *  v2 = StoredMessage 新增可选 toolCalls(v1 数据天然兼容,见 loadSession 的迁移分支) */
+export const SESSION_VERSION = 2
 
 /** 类型守卫:v 是不是一条合法的持久化消息。「v is X」写法让 TS 在 if 之后把 v 当 X 用 */
 function isStoredMessage(v: unknown): v is StoredMessage {
   if (typeof v !== 'object' || v === null) return false
   const m = v as Record<string, unknown>
-  return (
-    (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
-  )
+  if (!(m.role === 'user' || m.role === 'assistant') || typeof m.content !== 'string') {
+    return false
+  }
+  // toolCalls 是可选字段:没有 → 合法;有 → 必须是数组且每项形状对
+  if (m.toolCalls !== undefined && !isStoredToolCallArray(m.toolCalls)) return false
+  return true
+}
+
+/** 验工具调用数组。input 刻意不深验(契约注释里写了理由),只验协议钥匙 id/name */
+function isStoredToolCallArray(v: unknown): v is StoredMessage['toolCalls'] {
+  if (!Array.isArray(v)) return false
+  return v.every((t) => {
+    if (typeof t !== 'object' || t === null) return false
+    const c = t as Record<string, unknown>
+    return (
+      typeof c.id === 'string' &&
+      typeof c.name === 'string' &&
+      (c.result === undefined || typeof c.result === 'string')
+    )
+  })
 }
 
 /** localStorage 是用户可随意改的外部输入,和 API 响应一样不可信,进系统前必须验形 */
@@ -46,11 +66,17 @@ export function loadSession(): StoredSession | null {
       return null
     }
     if (parsed.version !== SESSION_VERSION) {
-      // 目前只有 v1。读到别的版本说明数据比代码新(回滚了代码)或太旧(该写迁移函数了)
-      console.warn(
-        `[sessionStore] 会话版本不匹配(数据 v${parsed.version},代码 v${SESSION_VERSION}),已丢弃`,
-      )
-      return null
+      // v1 → v2:v2 只是在消息上加了【可选】toolCalls,老数据天然满足新形状,
+      // 迁移 = 把版本号改成 2 放行(不是所有升级都这么便宜:一旦有字段换名/换类型,
+      // 这里就得逐条改写数据,或者像下面一样丢弃)
+      if (parsed.version === 1) {
+        parsed.version = SESSION_VERSION
+      } else {
+        console.warn(
+          `[sessionStore] 会话版本不匹配(数据 v${parsed.version},代码 v${SESSION_VERSION}),已丢弃`,
+        )
+        return null
+      }
     }
     return parsed
   } catch (e) {

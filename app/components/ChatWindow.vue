@@ -49,6 +49,14 @@ watch(
           <summary>思考过程</summary>
           <pre>{{ m.reasoning }}</pre>
         </details>
+        <!-- 工具卡片:时序上夹在思考与正文之间(模型先想、再调工具、最后写总结)。
+             ToolCard 自动导入(components/ 约定),只消费 ToolCall 数据不执行任何逻辑 -->
+        <ToolCard
+          v-for="call in m.toolCalls ?? []"
+          :key="call.id"
+          :call="call"
+          :live="streaming && i === messages.length - 1"
+        />
         <div class="bubble">
           <!-- 用户消息保持纯文本插值:{{ }} 自动做 HTML 转义,天然免疫 XSS -->
           <pre v-if="m.role === 'user'" class="content">{{ m.content }}</pre>
