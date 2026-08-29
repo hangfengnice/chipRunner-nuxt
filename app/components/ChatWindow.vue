@@ -2,6 +2,18 @@
 // 只负责展示和收集输入,所有协议/网络逻辑都在 useChat 里(CLAUDE.md 硬性边界)
 const { messages, streaming, send, stop, reset, trimmedCount } = useChat()
 
+// ──【正式版 B】useFetch:Nuxt 数据层(和被替换的对照版 A 的差异见实现记录文档)──
+// ① setup 顶层调用(不是 onMounted)→ SSR 期服务端就把数据取好,HTML 直出
+// ② 服务端取数不走 HTTP:Nitro 直接调 status.get.ts 的 handler
+// ③ 数据随 payload 序列化进 HTML → 客户端水合直接复用,不再发 /api/status 请求
+// ④ data 类型从 server handler 的返回自动推断 —— 端点改字段,这里编译期就红
+const { data: status } = await useFetch('/api/status')
+const statusText = computed(() => {
+  const s = status.value
+  if (!s) return ''
+  return `${s.model} · ${s.provider} · 上下文 ${s.contextBudget} tok · 工具 ${s.tools.join(', ')}`
+})
+
 const draft = ref('')
 const listRef = ref<HTMLElement | null>(null)
 
@@ -30,6 +42,7 @@ watch(
       <div>
         <h1>chipRunner</h1>
         <span class="hint">GLM 流式对话 · Enter 发送,Shift + Enter 换行</span>
+        <p v-if="statusText" class="status-line">{{ statusText }}</p>
       </div>
       <button v-if="messages.length" class="ghost-btn" @click="reset">清空</button>
     </header>
@@ -119,6 +132,12 @@ watch(
 .hint {
   font-size: 12px;
   color: #86909c;
+}
+.status-line {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #86909c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .ghost-btn {
   border: none;

@@ -322,7 +322,7 @@ export function useChat() {
         for (const call of reply.toolCalls ?? []) {
           if (call.status !== 'receiving') continue
           call.status = 'running'
-          const tool = TOOLS.find((t) => t.name === call.name)
+          const tool = TOOLS.find((t) => t.declaration.name === call.name)
           try {
             // 没有实现的工具也让模型「听见」失败原因,而不是无声吞掉
             call.result = tool
