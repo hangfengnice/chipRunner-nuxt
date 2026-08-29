@@ -12,7 +12,7 @@
 
 Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic 兼容端点**(套餐只覆盖 `/api/anthropic`,OpenAI 端点 `/api/paas/v4` 走按量余额会报 1113——所以全链路走 Anthropic 协议,零成本)。
 
-全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)→ Tool Calling 卡片式呈现(agent loop + 四态卡片)**。Tool Calling 进度见功能表「本次」条目。
+全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)→ Tool Calling 卡片式呈现(agent loop + 四态卡片)→ 多轮上下文裁剪**。功能路线 7/7 完成,下一阶段方向待规划。
 
 ---
 
@@ -26,7 +26,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | 会话持久化(localStorage) | `328f241` | SSR 水合、类型守卫、外部输入验形 |
 | runtimeConfig 迁移 | `0d6b0ac` | 配置注入、私有/公共边界、编译期防线 |
 | Markdown 渲染 + XSS 防御 | `bf36086` | 两遍解析、白名单 by construction、:deep 穿透 |
-| Tool Calling 卡片式呈现 | 本次 | agent loop、块路由、参数分片聚合、三视角类型 |
+| Tool Calling 卡片式呈现 | `6f46f7f` | agent loop、块路由、参数分片聚合、三视角类型 |
+| 多轮上下文裁剪 | 本次 | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
 
 ---
 
@@ -61,6 +62,15 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **契约版本迁移实战**:v1→v2 纯加可选字段 → 迁移是零成本放行(读时迁移、写时定型);对比:改语义就必须真迁移或丢弃
 - **声明+实现同居**:工具的 schema 和 execute 放一个文件,分居两处迟早不同步;execute 参数用 unknown 不用泛型(数组混装会让泛型退化)
 - **失败也要回传**:`is_error: true` 的 tool_result 让模型知道工具挂了,能重试或改道;未知工具返回错误文本而不是无声吞掉
+
+### 上下文裁剪篇(utils/contextTrim.ts)
+
+- **近似 token 估算**:CJK ≈ 1 token/字、ASCII ≈ 4 字符 1 token;不引 tokenizer —— 裁剪只要"大致够用",精确计数服务(count_tokens)兼容端点未必支持,依赖它反而脆
+- **最长后缀策略**:从尾往前累计到预算为止;预算内零成本通过(total ≤ budget 直接原样返回)
+- **工具对原子性(本任务核心考点)**:tool_result 在上下文里伪装成 user 消息,裁剪边界落在它和 tool_use 之间 = 孤儿 tool_result = 协议 400;解法是「起点必须是纯文本 user」,一条规则同时满足「首条须为 user」的协议要求
+- **public runtimeConfig 复用**:前端要用的非密钥配置放 public 区(打进客户端包无所谓),和 glm.apiKey 私有区形成对照;env 注入恒 string 的坑在 public 区同样存在
+- **可观测性**:裁剪发生时 console.warn + UI 顶部提示("记录仍在,仅省略"—— 措辞区分"没发送"和"被删除")
+- **验证方法论**:①暗号测试 —— 埋暗号→超预算→模型答不出 = 请求层真裁了,不是只挂 UI;②node 直跑真代码验证不变量(无孤儿 tool_result),不是复刻逻辑
 
 ### Vue / 浏览器篇
 

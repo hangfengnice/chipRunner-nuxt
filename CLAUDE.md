@@ -50,7 +50,7 @@
 - [x] runtimeConfig 迁移(2026-08-23):process.env 直读 → nuxt.config `runtimeConfig` + `NUXT_GLM_*` 环境变量约定;curl 实测 key 注入链通、build 过。坑已注释在代码里:env 注入值永远是字符串
 - [x] Markdown 渲染(2026-08-24):手写最小解析器 `app/utils/markdown.ts`(块级/行内两遍;escape-then-construct 白名单,输出只含自己构造的标签;流式残缺宽容);localStorage 注入 `<script>`/`onerror` 实测 0 元素执行;分界:需要表格/嵌套列表/引用块时再引 markdown-it
 - [x] Tool Calling 卡片式呈现(2026-08-29):agent loop(useChat 内按 stop_reason=tool_use 循环,上限 5 轮)、input_json_delta 分片聚合、ToolCard 四态卡片(receiving/running/done/failed,进行中自动展开/完成收起);契约 v2(StoredToolCall 持久化,v1 数据平滑迁移);工具声明+实现同居 `app/utils/tools.ts`,网关只校验透传;get_weather 模拟工具实测两圈循环、落盘恢复、running 中间态全通
-- [ ] **多轮上下文裁剪策略 ← 当前**:超出窗口时怎么裁、裁多少(toWire/上下文组装是切入点)
+- [x] 多轮上下文裁剪策略(2026-08-29):`app/utils/contextTrim.ts` 纯函数(近似 token 估算 CJK≈1/ASCII≈4;超预算保留最长后缀;**起点必须是纯文本 user,tool_use/tool_result 整对不撕裂**,孤儿 tool_result 会被协议 400);预算走 runtimeConfig **public 区**(NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS,env 恒 string 坑再现);UI 顶部"已省略 N 条"提示;小预算实测:暗号遗忘证明裁剪真实生效 + 单条超长边缘案例 + 工具对用例(node 直跑真代码)通过
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入
