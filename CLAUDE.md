@@ -69,6 +69,7 @@
 - [x] 状态面板 + useFetch 数据层(2026-08-29):`GET /api/status` + header 状态行;工具声明搬 `shared/toolDefs.ts`(两端共享,execute 留 app —— 可序列化 vs 函数的拆分线);**对照实验**:onMounted+fetch 版 SSR 空壳(curl 0 处数据)vs useFetch 版直出(HTML 含数据 + payload 复用 + 浏览器零二次请求实测);useHead 页面标题
 - [x] middleware / plugins 实装(2026-08-29,概念清单收官):server/middleware/log.ts(API 访问日志,连流式请求完整耗时都记)、app/middleware/nav.global.ts(导航日志)、app/plugins/boot.ts(双端启动时机);pages/about.vue + default.vue 壳共享导航(NuxtLink/文件路由二实战);**坑**:Nuxt 4 的 middleware/plugins 在 app/ 下不是项目根;函数名 defineNuxtRouteMiddleware(带 Nuxt);SSR 端 console 会转发到浏览器加 ssr: 前缀;水合时中间件再执行一次
 - [x] 真实天气 API(2026-08-29):get_weather 换 **open-meteo**(免费无 key、CORS 全开 → 浏览器直连,「密钥决定请求从哪端发」);两跳调用(地理编码→坐标→天气)让 running 态真实可见;WMO 代码→中文映射手写;AbortSignal.timeout 超时;失败路径实测:Floobnark → failed 卡片 + is_error 回传 → 模型优雅降级("虚构城市🤷");彩蛋:南极洲真有阿斯加德山脉(-32°C 多云);测 CORS 坑:必须带 Origin 头 GET,HEAD 测不出
+- [x] 部署上线·本地生产模式(2026-08-29):`pnpm build` 产物结构讲透(index.mjs 353B 入口壳 + chunks 524K 真身 = 免安装独立 Node 服务器);**坑:生产模式不读 .env**(dev 是 Nuxt CLI 的便利,生产只认进程环境变量,12-factor;实测无 env → hasApiKey:false → chat 500,有 env 全通);生产模式全链路实测通过(端口 4000 与 dev 3000 并存对照):SSR 直出/流式/真实天气工具/API 日志中间件全存活;**平台发布(Vercel/Zeabur/自有服务器)步骤+安全边界见 `docs/部署指南.md`,待用户选平台**
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入

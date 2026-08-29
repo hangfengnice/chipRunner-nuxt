@@ -8,6 +8,7 @@
 > 状态面板的实现记录(含 onMounted vs useFetch 对照实验)见 [状态面板实现记录](./状态面板实现记录.md)(2026-08-29)。
 > middleware/plugins 的实现记录(含 Nuxt 4 目录坑)见 [middleware-plugins实现记录](./middleware-plugins实现记录.md)(2026-08-29)。
 > 真实天气工具的实现记录(含失败路径与阿斯加德彩蛋)见 [真实天气工具实现记录](./真实天气工具实现记录.md)(2026-08-29)。
+> 部署的踩坑实录与平台发布步骤见 [部署指南](./部署指南.md)(2026-08-29)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -34,7 +35,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | 多轮上下文裁剪 | `e9c0a85` | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
 | 状态面板 + useFetch | `dbc5479` | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
 | middleware / plugins | `184186e` | 三种中间件的时序、双端 plugin、Nuxt 4 目录坑 |
-| 真实天气 API | 本次 | 浏览器直连决策、两跳调用、WMO 映射、失败路径 |
+| 真实天气 API | `6644206` | 浏览器直连决策、两跳调用、WMO 映射、失败路径 |
+| 部署上线·本地生产模式 | 本次 | 产物结构、生产不读 .env、preset |
 
 ---
 
@@ -108,6 +110,13 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **泛型承诺 vs 实际验证**:`fetchJson<T>` 的 T 是「我期望的形状」(as 不是验证);真验证在取字段处(typeof 逐个查)
 - **失败路径闭环**:城市查不到 → throw → failed 卡片 + `is_error: true` 回传 → 模型优雅降级(实测:Floobnark → "虚构城市 🤷")
 - **Network 是 agent loop 的显微镜**:每轮工具调用 = POST /api/chat → geocoding → forecast → POST /api/chat 清晰可见;失败时只有一跳
+
+### 构建与部署篇(.output / Nitro preset)
+
+- **产物结构**:整个应用打成免安装独立 Node 服务器 —— index.mjs 只是 353B 入口壳,re-export chunks/ 里的真身(524K,含我们的 server/api 与中间件);public/_nuxt 前端静态资源带 content hash 可永久缓存
+- **生产模式不读 .env(实测大坑)**:dev 自动加载 .env 是 Nuxt CLI 的开发便利;生产的 node 进程只认进程环境变量(12-factor「配置来自环境」)。无 env 后果:服务照常启动 → hasApiKey:false → chat 500(防御性检查给出可读错误)
+- **preset 概念**:nitro.json 的部署目标(node-server / vercel / cloudflare…),不同平台产物不同;Vercel 自动换 preset 重构建,不用手动管
+- **公网安全边界**:无 rate limit/鉴权 = API key 替全网付费;server/middleware 正是将来补 rate limit 的位置
 
 ### Vue / 浏览器篇
 
