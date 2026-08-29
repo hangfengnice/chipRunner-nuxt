@@ -6,6 +6,7 @@
 > Tool Calling 功能从 0 到 1 的完整开发记录(设计决策/代码讲解/验证过程)见 [ToolCalling实现记录](./ToolCalling实现记录.md)(2026-08-29)。
 > 上下文裁剪的实现记录(含暗号遗忘实验等验证故事)见 [上下文裁剪实现记录](./上下文裁剪实现记录.md)(2026-08-29)。
 > 状态面板的实现记录(含 onMounted vs useFetch 对照实验)见 [状态面板实现记录](./状态面板实现记录.md)(2026-08-29)。
+> middleware/plugins 的实现记录(含 Nuxt 4 目录坑)见 [middleware-plugins实现记录](./middleware-plugins实现记录.md)(2026-08-29)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -30,7 +31,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | Markdown 渲染 + XSS 防御 | `bf36086` | 两遍解析、白名单 by construction、:deep 穿透 |
 | Tool Calling 卡片式呈现 | `6f46f7f` | agent loop、块路由、参数分片聚合、三视角类型 |
 | 多轮上下文裁剪 | `e9c0a85` | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
-| 状态面板 + useFetch | 本次 | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
+| 状态面板 + useFetch | `dbc5479` | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
+| middleware / plugins | 本次 | 三种中间件的时序、双端 plugin、Nuxt 4 目录坑 |
 
 ---
 
@@ -83,6 +85,16 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **端到端类型**:server handler 的返回类型经 Nitro 路由类型自动推到前端 `data` —— 改端点字段,用它的组件编译期就红(对比:网关/前端各自手写 wire 类型的老办法)
 - **shared/ 目录(Nuxt 4)**:app 和 server 共享代码的官方方案(`#shared` 别名);拆分线 = 可序列化的数据(声明)两端共享 vs 函数(execute)留在实现端 —— 和「wire 类型不含 execute」同一原则
 - **useHead**:页面级 meta(title 等);放页面不放 app.vue —— 标题是页面的属性
+
+### Nuxt 生命周期篇(middleware / plugins)
+
+- **三种「横切」机制,时序定身份**:server/middleware(每个请求先于路由执行,不返回=放行,适合鉴权/日志)→ plugins(SSR 和客户端各跑一次,早于组件)→ route middleware(每次导航执行,return navigateTo 拦截改道)
+- **Nuxt 4 目录坑(实测)**:route middleware 和 plugins 在 **app/** 下(srcDir),建在项目根框架不认 —— 那是 Nuxt 2/3 的位置;server/middleware 才在 server/ 下
+- **函数名坑**:是 `defineNuxtRouteMiddleware`(带 Nuxt),写漏运行时 ReferenceError
+- **.global vs 命名中间件**:`nav.global.ts` 自动应用所有路由;不带 .global 的要页面 `definePageMeta({ middleware: 'x' })` 点名
+- **水合时中间件再执行一次**:SSR 首航 + 客户端水合各跑一遍(双端一致性);SSR console 会转发到浏览器加 `ssr:` 前缀 —— 双端日志一屏看
+- **res 'finish' 事件**:中间件里算耗时要在 `event.node.res.on('finish')` —— 它在响应发完触发,流式请求记到的是整个流周期(实测 POST /api/chat 4.8s)
+- **plugins 何时才真的需要**:接 SDK(地图/监控/i18n)、全局指令、nuxtApp.provide;本项目无真实需求,boot.ts 是诚实的最小样本
 
 ### Vue / 浏览器篇
 

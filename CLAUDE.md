@@ -67,7 +67,7 @@
 - [x] Tool Calling 卡片式呈现(2026-08-29):agent loop(useChat 内按 stop_reason=tool_use 循环,上限 5 轮)、input_json_delta 分片聚合、ToolCard 四态卡片(receiving/running/done/failed,进行中自动展开/完成收起);契约 v2(StoredToolCall 持久化,v1 数据平滑迁移);工具声明+实现同居 `app/utils/tools.ts`,网关只校验透传;get_weather 模拟工具实测两圈循环、落盘恢复、running 中间态全通
 - [x] 多轮上下文裁剪策略(2026-08-29):`app/utils/contextTrim.ts` 纯函数(近似 token 估算 CJK≈1/ASCII≈4;超预算保留最长后缀;**起点必须是纯文本 user,tool_use/tool_result 整对不撕裂**,孤儿 tool_result 会被协议 400);预算走 runtimeConfig **public 区**(NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS,env 恒 string 坑再现);UI 顶部"已省略 N 条"提示;小预算实测:暗号遗忘证明裁剪真实生效 + 单条超长边缘案例 + 工具对用例(node 直跑真代码)通过
 - [x] 状态面板 + useFetch 数据层(2026-08-29):`GET /api/status` + header 状态行;工具声明搬 `shared/toolDefs.ts`(两端共享,execute 留 app —— 可序列化 vs 函数的拆分线);**对照实验**:onMounted+fetch 版 SSR 空壳(curl 0 处数据)vs useFetch 版直出(HTML 含数据 + payload 复用 + 浏览器零二次请求实测);useHead 页面标题
-- [ ] middleware / plugins 实装(概念清单最后一项)
+- [x] middleware / plugins 实装(2026-08-29,概念清单收官):server/middleware/log.ts(API 访问日志,连流式请求完整耗时都记)、app/middleware/nav.global.ts(导航日志)、app/plugins/boot.ts(双端启动时机);pages/about.vue + default.vue 壳共享导航(NuxtLink/文件路由二实战);**坑**:Nuxt 4 的 middleware/plugins 在 app/ 下不是项目根;函数名 defineNuxtRouteMiddleware(带 Nuxt);SSR 端 console 会转发到浏览器加 ssr: 前缀;水合时中间件再执行一次
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入
@@ -76,4 +76,4 @@
 - [x] SSR 端别判断 + 水合时序(2026-08-23:持久化恢复为何放 onMounted;`import.meta.server` 判断运行端;utils/ 自动导入)
 - [x] useFetch / useAsyncData(2026-08-29:状态面板实装 —— SSR 预取、payload 复用零二次请求、端到端类型;useFetch = useAsyncData + $fetch 的糖;聊天不适用:POST 流式和抽象不匹配)
 - [x] runtimeConfig(2026-08-23:私有/公共分区、NUXT_ 驼峰映射、env 注入值恒为 string 的坑)
-- [ ] middleware / plugins(概念清单最后一项;useHead 已随状态面板覆盖)
+- [x] middleware / plugins(2026-08-29:server/middleware 每请求先于路由执行;app/middleware 导航守卫,.global 全局 vs 命名按需;plugin 双端各跑一次 —— 目录都在 app/ 下,Nuxt 4 坑)
