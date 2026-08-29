@@ -2,6 +2,8 @@
 
 > 全项目的「学到哪了 / 还要学什么」总览。每完成一个功能或知识点就更新这里。
 > 规则文件见根目录 `CLAUDE.md`,本文档只做学习内容的索引与复盘锚点。
+> 代码全景与数据流详解见 [项目全景梳理](./项目全景梳理.md)(2026-08-28,基于 `73c4d44` 的代码)。
+> Tool Calling 功能从 0 到 1 的完整开发记录(设计决策/代码讲解/验证过程)见 [ToolCalling实现记录](./ToolCalling实现记录.md)(2026-08-29)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -10,7 +12,7 @@
 
 Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic 兼容端点**(套餐只覆盖 `/api/anthropic`,OpenAI 端点 `/api/paas/v4` 走按量余额会报 1113——所以全链路走 Anthropic 协议,零成本)。
 
-全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)**。进度 commit:`bf36086`。
+全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)→ Tool Calling 卡片式呈现(agent loop + 四态卡片)**。Tool Calling 进度见功能表「本次」条目。
 
 ---
 
@@ -24,6 +26,7 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | 会话持久化(localStorage) | `328f241` | SSR 水合、类型守卫、外部输入验形 |
 | runtimeConfig 迁移 | `0d6b0ac` | 配置注入、私有/公共边界、编译期防线 |
 | Markdown 渲染 + XSS 防御 | `bf36086` | 两遍解析、白名单 by construction、:deep 穿透 |
+| Tool Calling 卡片式呈现 | 本次 | agent loop、块路由、参数分片聚合、三视角类型 |
 
 ---
 
@@ -47,6 +50,17 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **必须用原生 fetch**:ofetch/$fetch 默认读成完整字符串,流式会被「攒齐了一次吐出」
 - **AbortController 中断**:AbortError 不算失败,保留半截内容
 - **Anthropic 协议细节**:`max_tokens` 必填;system 是顶层字段,前端沿用 OpenAI 习惯放消息列表,网关做一次协议转换(`server/api/chat.post.ts`)
+
+### Tool Calling 篇(useChat.ts + tools.ts + ToolCard.vue)
+
+- **流式块结构**:消息 content 是块数组,thinking/text/tool_use 按 index 混排;index 不固定(有无思考块时正文 index 都不同),必须按 index 查表路由,不能假设顺序
+- **参数分片聚合**:工具参数不是一次到位,`input_json_delta.partial_json` 逐片流出,字符串拼接攒齐后一次 `JSON.parse`(不需要增量 JSON 解析器)
+- **agent loop**:`stop_reason: "tool_use"` 是循环的拐点 —— 执行工具 → tool_use/tool_result 成对回传 → 再请求,直到 `end_turn`;上限轮数防御是 agent 标配
+- **模型「记得」调过工具的机制**:不是模型有记忆,是每圈重新 toWire 把工具轮展开回上下文
+- **三视角类型**:UI 类型(ChatMessage/ToolCard 状态机)/ wire 类型(WireBlock 可辨识联合,一对二变换)/ 持久化类型(StoredToolCall 瘦版),显式组装函数互转
+- **契约版本迁移实战**:v1→v2 纯加可选字段 → 迁移是零成本放行(读时迁移、写时定型);对比:改语义就必须真迁移或丢弃
+- **声明+实现同居**:工具的 schema 和 execute 放一个文件,分居两处迟早不同步;execute 参数用 unknown 不用泛型(数组混装会让泛型退化)
+- **失败也要回传**:`is_error: true` 的 tool_result 让模型知道工具挂了,能重试或改道;未知工具返回错误文本而不是无声吞掉
 
 ### Vue / 浏览器篇
 
