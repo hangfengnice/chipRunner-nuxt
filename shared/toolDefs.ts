@@ -15,11 +15,11 @@ export interface ToolDeclaration {
 export const TOOL_DECLARATIONS: ToolDeclaration[] = [
   {
     name: 'get_weather',
-    description: '查询指定城市的当前天气(演示工具,返回模拟数据)',
+    description: '查询指定城市的当前真实天气(open-meteo 数据源,全球城市可查)',
     input_schema: {
       type: 'object',
       properties: {
-        city: { type: 'string', description: '城市名,如:北京' },
+        city: { type: 'string', description: '城市名,中文或拼音均可,如:北京' },
       },
       required: ['city'],
     },

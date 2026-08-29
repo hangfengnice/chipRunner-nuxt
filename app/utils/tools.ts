@@ -1,9 +1,6 @@
 // 工具的「实现」侧:execute 在浏览器本地跑(agent loop 通过自动导入使用 TOOLS)。
-// 「声明」(name/description/input_schema)已搬到 shared/toolDefs.ts —— 两端共享,
-// server 的 /api/status 也要展示工具清单。改工具时:声明去 shared,实现留这里,
-// 仍然同居一个提交里,不会失同步。
+// 「声明」(name/description/input_schema)在 shared/toolDefs.ts —— 两端共享的唯一事实源。
 
-// shared/ 的自动导入两端各自约定不同,显式 import 最稳(Nuxt 4 官方推荐用法)
 import { TOOL_DECLARATIONS, type ToolDeclaration } from '#shared/toolDefs'
 
 export interface ToolDef {
@@ -24,13 +21,75 @@ function str(v: unknown, key: string): string | undefined {
   return typeof s === 'string' ? s : undefined
 }
 
+// ── open-meteo 类型与数据 ──────────────────────────────────────────────
+// 为什么浏览器直连不过自家 server:open-meteo 免费无 key 且 CORS 全开 ——
+// 「密钥决定请求从哪端发」:无 key 公开 API 直连,有 key 的必须过 server(密钥出不了服务端)。
+// 测 CORS 的坑:必须带 Origin 头发 GET,HEAD 请求测不出。
+
+/** 地理编码响应(只声明用到的字段;T 是「我期望的形状」承诺,真验证在取字段处) */
+interface GeoResponse {
+  results?: { name: string; latitude: number; longitude: number; country?: string }[]
+}
+
+/** 天气响应(同上,挑字段声明) */
+interface WeatherResponse {
+  current?: {
+    temperature_2m?: number
+    relative_humidity_2m?: number
+    wind_speed_10m?: number
+    weather_code?: number
+  }
+}
+
+/** WMO 天气代码 → 中文(open-meteo 返回的是国际标准代码,语义映射自己兜) */
+const WMO: Record<number, string> = {
+  0: '晴', 1: '大致晴朗', 2: '多云', 3: '阴',
+  45: '雾', 48: '雾凇',
+  51: '毛毛雨', 53: '毛毛雨', 55: '浓毛毛雨',
+  61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '强冻雨',
+  71: '小雪', 73: '中雪', 75: '大雪', 77: '雪粒',
+  80: '阵雨', 81: '强阵雨', 82: '暴雨', 85: '阵雪', 86: '强阵雪',
+  95: '雷暴', 96: '雷暴伴冰雹', 99: '强雷暴伴冰雹',
+}
+
+/** 带超时的 GET JSON。AbortSignal.timeout(ms) 是 AbortController 的静态糖 ——
+ *  免去手动 new + setTimeout + abort 三件套;超时抛 TimeoutError,进 execute 的 catch 变 failed 卡片 */
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
+  if (!res.ok) throw new Error(`open-meteo 请求失败 ${res.status}`)
+  return (await res.json()) as T // as 是承诺不是验证,验证在取字段处
+}
+
 export const TOOLS: ToolDef[] = [
   {
     declaration: TOOL_DECLARATIONS[0]!, // get_weather 的声明
     async execute(input) {
-      const city = str(input, 'city') ?? '未知城市'
-      // 真实工具这里会 fetch 天气 API;模拟数据足够验证整条 agent loop
-      return `${city}:晴,气温 25~33°C,湿度 45%,东南风 2 级(模拟数据)`
+      const city = str(input, 'city')
+      if (!city) throw new Error('缺少城市参数')
+
+      // 两跳:城市名 → 坐标 → 天气。真实网络延迟让卡片的 running 态真实可见
+      const geo = await fetchJson<GeoResponse>(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`,
+      )
+      const hit = geo.results?.[0]
+      // 查不到城市:抛错 → 卡片 failed + is_error 回传,模型会据此道歉或换问法
+      if (!hit || typeof hit.latitude !== 'number' || typeof hit.longitude !== 'number') {
+        throw new Error(`未找到城市:${city}`)
+      }
+
+      const wx = await fetchJson<WeatherResponse>(
+        `https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}` +
+          `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&timezone=auto`,
+      )
+      const c = wx.current
+      // 外部响应和 localStorage 同级不可信:关键字段验型,坏了给可读错误而不是渲染出 undefined°C
+      if (typeof c?.temperature_2m !== 'number' || typeof c?.weather_code !== 'number') {
+        throw new Error('天气数据格式异常')
+      }
+
+      const humidity = typeof c.relative_humidity_2m === 'number' ? `${c.relative_humidity_2m}%` : '未知'
+      const wind = typeof c.wind_speed_10m === 'number' ? `${c.wind_speed_10m} km/h` : '未知'
+      return `${hit.name}:天气「${WMO[c.weather_code] ?? '未知'}」,气温 ${c.temperature_2m}°C,湿度 ${humidity},风速 ${wind}`
     },
   },
 ]
