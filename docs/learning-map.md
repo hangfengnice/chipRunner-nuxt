@@ -5,6 +5,7 @@
 > 代码全景与数据流详解见 [项目全景梳理](./项目全景梳理.md)(2026-08-28,基于 `73c4d44` 的代码)。
 > Tool Calling 功能从 0 到 1 的完整开发记录(设计决策/代码讲解/验证过程)见 [ToolCalling实现记录](./ToolCalling实现记录.md)(2026-08-29)。
 > 上下文裁剪的实现记录(含暗号遗忘实验等验证故事)见 [上下文裁剪实现记录](./上下文裁剪实现记录.md)(2026-08-29)。
+> 状态面板的实现记录(含 onMounted vs useFetch 对照实验)见 [状态面板实现记录](./状态面板实现记录.md)(2026-08-29)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -28,7 +29,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | runtimeConfig 迁移 | `0d6b0ac` | 配置注入、私有/公共边界、编译期防线 |
 | Markdown 渲染 + XSS 防御 | `bf36086` | 两遍解析、白名单 by construction、:deep 穿透 |
 | Tool Calling 卡片式呈现 | `6f46f7f` | agent loop、块路由、参数分片聚合、三视角类型 |
-| 多轮上下文裁剪 | 本次 | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
+| 多轮上下文裁剪 | `e9c0a85` | 近似 token 估算、最长后缀、工具对原子性、public 配置 |
+| 状态面板 + useFetch | 本次 | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
 
 ---
 
@@ -72,6 +74,15 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **public runtimeConfig 复用**:前端要用的非密钥配置放 public 区(打进客户端包无所谓),和 glm.apiKey 私有区形成对照;env 注入恒 string 的坑在 public 区同样存在
 - **可观测性**:裁剪发生时 console.warn + UI 顶部提示("记录仍在,仅省略"—— 措辞区分"没发送"和"被删除")
 - **验证方法论**:①暗号测试 —— 埋暗号→超预算→模型答不出 = 请求层真裁了,不是只挂 UI;②node 直跑真代码验证不变量(无孤儿 tool_result),不是复刻逻辑
+
+### Nuxt 数据层篇(useFetch / shared/)
+
+- **useFetch 和裸 fetch 的本质区别**:setup 顶层 await → SSR 期服务端就把数据取好(且不走 HTTP,Nitro 直接调 handler)→ 数据随 payload 序列化进 HTML → 客户端水合复用,**零二次请求**(Network 面板实测);裸 fetch + onMounted = SSR 空壳 + 客户端补请求(对照实验 curl 实测 0 处数据)
+- **useFetch = useAsyncData + $fetch 的糖**:useAsyncData(key, fn) 是通用数据层,useFetch 是针对 URL 的快捷封装
+- **什么时候不该用**:POST + 流式 + 手动 ReadableStream(聊天正是)—— 抽象匹配比抽象高级更重要
+- **端到端类型**:server handler 的返回类型经 Nitro 路由类型自动推到前端 `data` —— 改端点字段,用它的组件编译期就红(对比:网关/前端各自手写 wire 类型的老办法)
+- **shared/ 目录(Nuxt 4)**:app 和 server 共享代码的官方方案(`#shared` 别名);拆分线 = 可序列化的数据(声明)两端共享 vs 函数(execute)留在实现端 —— 和「wire 类型不含 execute」同一原则
+- **useHead**:页面级 meta(title 等);放页面不放 app.vue —— 标题是页面的属性
 
 ### Vue / 浏览器篇
 
