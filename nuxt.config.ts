@@ -13,5 +13,11 @@ export default defineNuxtConfig({
       model: 'glm-5.3',
       maxTokens: 1024,
     },
+    public: {
+      // 上下文预算(近似 token 数)。非密钥的「前端要用的」配置放 public:会打进
+      // 客户端包,但它本来就是给浏览器用的 —— 和 glm.apiKey 的私有区形成对照。
+      // 演示/调试裁剪:env 设 NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS=小值 即可触发
+      chatMaxContextTokens: 16000,
+    },
   },
 })

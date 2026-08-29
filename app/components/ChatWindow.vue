@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 只负责展示和收集输入,所有协议/网络逻辑都在 useChat 里(CLAUDE.md 硬性边界)
-const { messages, streaming, send, stop, reset } = useChat()
+const { messages, streaming, send, stop, reset, trimmedCount } = useChat()
 
 const draft = ref('')
 const listRef = ref<HTMLElement | null>(null)
@@ -38,6 +38,12 @@ watch(
       <p v-if="!messages.length" class="empty">
         发一条消息试试。重点观察:回复是一小段一小段「流」出来的,不是一次性出现 —— 这就是 SSE。
         如果模型先输出灰色思考段,那就是 reasoning_content,和正文走的是两个字段。
+      </p>
+
+      <!-- 裁剪可视化:上下文超预算时,告诉用户"更早的历史没随请求发送"。
+           注意措辞:本地记录还在(刷新仍能恢复),只是本轮请求不带它们 -->
+      <p v-if="trimmedCount > 0" class="trimmed-hint">
+        ⋯ 上下文超出预算,最早的 {{ trimmedCount }} 条消息本轮未随请求发送(记录仍在,仅省略)
       </p>
 
       <div v-for="(m, i) in messages" :key="i" class="msg" :class="m.role">
@@ -139,6 +145,14 @@ watch(
   font-size: 13px;
   line-height: 1.8;
   text-align: center;
+}
+.trimmed-hint {
+  font-size: 12px;
+  color: #86909c;
+  text-align: center;
+  padding: 4px 8px;
+  border: 1px dashed #e4e7ec;
+  border-radius: 6px;
 }
 
 .msg {

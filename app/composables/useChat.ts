@@ -48,6 +48,13 @@ interface WireMessage {
   content: string | WireBlock[]
 }
 
+/** 一条 wire 消息的近似 token:块数组消息用 JSON 序列化后统一估算(粗但一致) */
+function estimateWire(m: WireMessage): number {
+  return estimateTokens(
+    typeof m.content === 'string' ? m.content : JSON.stringify(m.content),
+  )
+}
+
 /** 一条消息里"已完成的"工具调用:有 result 才算(被中断的 receiving/running 不进上下文也不落盘) */
 function doneToolCalls(m: ChatMessage): ToolCall[] {
   return m.toolCalls?.filter((t) => t.result !== undefined) ?? []
@@ -204,7 +211,13 @@ async function readRound(res: Response, reply: ChatMessage): Promise<string> {
 export function useChat() {
   const messages = ref<ChatMessage[]>([])
   const streaming = ref(false)
+  // 最近一次发送被裁掉的消息条数(0 = 没触发裁剪)。给 UI 展示用
+  const trimmedCount = ref(0)
   let controller: AbortController | null = null
+
+  // 上下文预算来自 runtimeConfig public 区。老坑重现:env 注入的值永远是字符串
+  // (NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS=800 → "800"),Number() 防御不能省
+  const contextBudget = Number(useRuntimeConfig().public.chatMaxContextTokens) || 16000
 
   // 当前持久化会话。null = 没有历史可恢复;id/createdAt 在首次落盘时定下,之后一直复用
   let session: StoredSession | null = null
@@ -262,7 +275,17 @@ export function useChat() {
         // 每圈重新组装上下文:上一圈完成的工具调用,这圈要展开成
         // assistant(tool_use 块)+ user(tool_result)回传给模型 —— 模型靠这个
         // 「记得」自己调过工具、结果是什么
-        const history = toWire(messages.value)
+        let history = toWire(messages.value)
+
+        // 组装完立刻裁剪:超预算保留最长后缀,起点必是纯文本 user(工具对不撕裂)
+        const trimmed = trimContext(history, estimateWire, contextBudget)
+        if (trimmed.dropped > 0) {
+          trimmedCount.value = trimmed.dropped
+          console.warn(
+            `[useChat] 上下文超出预算(≈${contextBudget} tok),最早 ${trimmed.dropped} 条本轮不发送`,
+          )
+          history = trimmed.kept
+        }
 
         const res = await fetch('/api/chat', {
           method: 'POST',
@@ -341,5 +364,5 @@ export function useChat() {
     session = null
   }
 
-  return { messages, streaming, send, stop, reset }
+  return { messages, streaming, send, stop, reset, trimmedCount }
 }
