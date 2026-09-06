@@ -225,37 +225,95 @@ export function useChat() {
   // 手动 fetch 就得自己拼。app.baseURL 是 Nuxt 官方给的前缀来源(随 NUXT_APP_BASE_URL 变)
   const appBase = useRuntimeConfig().app.baseURL
 
-  // 当前持久化会话。null = 没有历史可恢复;id/createdAt 在首次落盘时定下,之后一直复用
-  let session: StoredSession | null = null
+  // ── 多会话状态(v3 契约)──
+  // sessions:已建档的会话列表(展示层按 updatedAt 倒序);activeId:null = 新会话占位,
+  // 首次落盘才真正建档(懒建档 —— 不往存储里塞空会话)
+  const sessions = ref<StoredSession[]>([])
+  const activeId = ref<string | null>(null)
 
-  // 恢复历史会话。放 onMounted 而不是 setup 顶层,两个原因:
-  // 1. onMounted 只在浏览器执行,天然避开 SSR 期没有 localStorage 的问题
-  // 2. SSR 首屏已经用空列表渲染过了,水合完成后再填数据,避免服务端/客户端 DOM 对不上(水合不匹配)
-  onMounted(() => {
-    session = loadSession()
-    if (!session) return
-    // StoredMessage 是 ChatMessage 的形状子集,直接平铺即可;
-    // reasoning 按契约不持久化,恢复出的历史没有思考段,折叠区自然不渲染 —— 有意为之。
-    // toolCalls 是 v2 新增:恢复时补上 status:'done'(历史里的必然是已完成的)
-    messages.value = session.messages.map(({ role, content, toolCalls }) => ({
+  /** 持久化会话 → 内存消息列表(恢复/切换共用)。
+   *  StoredMessage 是 ChatMessage 的形状子集,直接平铺即可;
+   *  reasoning 按契约不持久化,恢复出的历史没有思考段,折叠区自然不渲染 —— 有意为之。
+   *  toolCalls 恢复时补上 status:'done'(历史里的必然是已完成的) */
+  function hydrate(s: StoredSession) {
+    messages.value = s.messages.map(({ role, content, toolCalls }) => ({
       role,
       content,
       ...(toolCalls?.length
         ? { toolCalls: toolCalls.map((t) => ({ ...t, status: 'done' as const })) }
         : {}),
     }))
+  }
+
+  // 恢复历史会话。放 onMounted 而不是 setup 顶层,两个原因:
+  // 1. onMounted 只在浏览器执行,天然避开 SSR 期没有 localStorage 的问题
+  // 2. SSR 首屏已经用空列表渲染过了,水合完成后再填数据,避免服务端/客户端 DOM 对不上(水合不匹配)
+  onMounted(() => {
+    const loaded = loadSessions()
+    sessions.value = loaded.sessions
+    activeId.value = loaded.activeId
+    const active = loaded.sessions.find((s) => s.id === loaded.activeId)
+    if (active) hydrate(active)
   })
 
-  /** 把当前对话瘦身后落盘;读写在 sessionStore(utils/,自动导入,无需 import) */
+  /** 把当前对话瘦身后落盘(读写在 sessionStore,utils/ 自动导入)。
+   *  懒建档:活跃会话还不存在时,这里才生成 id 并登记;全是无效消息(比如第一条就失败)
+   *  则直接跳过 —— 空会话没有恢复价值 */
   function persist() {
-    session = {
-      id: session?.id ?? crypto.randomUUID(),
-      createdAt: session?.createdAt ?? new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      version: SESSION_VERSION,
-      messages: toStored(messages.value),
+    const stored = toStored(messages.value)
+    if (!stored.length) return
+
+    const now = new Date().toISOString()
+    const idx = sessions.value.findIndex((s) => s.id === activeId.value)
+    if (idx >= 0) {
+      sessions.value[idx] = { ...sessions.value[idx]!, updatedAt: now, messages: stored }
+    } else {
+      const created: StoredSession = {
+        id: crypto.randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+        messages: stored,
+      }
+      sessions.value.push(created)
+      activeId.value = created.id
     }
-    saveSession(session)
+    saveSessions(sessions.value, activeId.value)
+  }
+
+  /** 切换会话。流式中禁止:send 的 finally 会 persist 当前对话,若中途切走,
+   *  半截内容会写进别人的会话 —— 禁用比「后台快照校验」简单且无竞态。
+   *  activeId 也是持久化状态的一部分:切了就落盘,刷新后回到「正在看的」这个会话 */
+  function switchSession(id: string) {
+    if (streaming.value || id === activeId.value) return
+    const target = sessions.value.find((s) => s.id === id)
+    if (!target) return
+    activeId.value = id
+    hydrate(target)
+    saveSessions(sessions.value, activeId.value)
+  }
+
+  /** 开新会话:回到「未建档」状态,列表不动。同样落盘 activeId=null,
+   *  「点了新会话然后刷新」回到空会话,而不是上一个 —— 所见即所存 */
+  function newSession() {
+    if (streaming.value) return
+    activeId.value = null
+    messages.value = []
+    saveSessions(sessions.value, null)
+  }
+
+  /** 删除会话。删的是活跃会话 → 落到列表里最近更新的那个(没有则回到新会话状态) */
+  function deleteSession(id: string) {
+    if (streaming.value) return
+    const idx = sessions.value.findIndex((s) => s.id === id)
+    if (idx < 0) return
+    sessions.value.splice(idx, 1)
+
+    if (id === activeId.value) {
+      const next = [...sessions.value].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+      activeId.value = next?.id ?? null
+      next ? hydrate(next) : (messages.value = [])
+    }
+    saveSessions(sessions.value, activeId.value)
   }
 
   /** 发送一条用户消息,并流式接收回复 */
@@ -362,13 +420,17 @@ export function useChat() {
     controller?.abort()
   }
 
-  /** 清空会话:内存和 localStorage 一起清,下次落盘会是全新 id */
-  function reset() {
-    if (streaming.value) stop()
-    messages.value = []
-    clearSession()
-    session = null
+  return {
+    messages,
+    streaming,
+    send,
+    stop,
+    trimmedCount,
+    // 多会话(v3):列表数据 + 三个动作。UI 只消费这些,不碰持久化
+    sessions,
+    activeId,
+    switchSession,
+    newSession,
+    deleteSession,
   }
-
-  return { messages, streaming, send, stop, reset, trimmedCount }
 }

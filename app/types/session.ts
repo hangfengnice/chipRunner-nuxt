@@ -33,22 +33,38 @@ export interface StoredMessage {
   // - toolCalls 里的 status:同为瞬态 —— 恢复出的历史一定是已完成的,存了永远是一个值
 }
 
-/** 存进 localStorage 的整个会话 */
+/** 存进 localStorage 的单个会话(v3:多会话容器的一个条目,不再是根对象) */
 export interface StoredSession {
   /** crypto.randomUUID() 生成,浏览器原生,零依赖 */
   id: string
   /** ISO 8601(new Date().toISOString()):devtools 里直接能读懂;且字典序 = 时间序,排序不用转格式 */
   createdAt: string
-  /** 同 createdAt;每次落盘时刷新 */
+  /** 同 createdAt;每次落盘时刷新。会话列表按它倒序展示 */
   updatedAt: string
-  /**
-   * 数据结构版本号,当前 2(v1 = 无 toolCalls;v2 = StoredMessage 加了可选 toolCalls)。
-   * 读取时发现旧版本 → 迁移或丢弃,而不是默默解析出一堆 undefined。
-   * v1→v2 是"纯加可选字段":老数据天然满足 v2 的形状,迁移是零成本的直接放行
-   * (反过来如果改了语义 —— 字段换名/换类型 —— 就必须写真迁移函数或丢弃)。
-   * 用 number 不用 "1.0.0":结构版本只需要"比大小",整数直接比;semver 是给人看的版本用的
-   */
-  version: number
   /** 对话正文;落盘前由实现方剔除空占位消息 */
   messages: StoredMessage[]
+}
+
+/**
+ * localStorage 的根对象(v3 起引入):多会话容器 + 活跃指针。
+ *
+ * 版本演进史(每一步的迁移成本差异是本契约最有教学价值的部分):
+ * - v1 → v2:StoredMessage 纯加【可选】toolCalls,老数据天然满足新形状,
+ *   迁移 = 改个版本号放行(零成本)
+ * - v2 → v3:结构重排 —— 根从「单个会话」变成「会话数组 + activeId」,且
+ *   StoredSession 的 version 字段上移到容器顶层。旧形状不能直接放行,
+ *   必须写真迁移函数:读取时把旧单会话【包装】成 { sessions: [旧], activeId: 旧.id },
+ *   再剥掉会话内已废弃的 version 字段(读时迁移、下次落盘写新形状定型)
+ *
+ * 用 number 不用 "1.0.0":结构版本只需要"比大小",整数直接比;
+ * semver 是给人看的版本用的
+ */
+export interface StoredSessions {
+  /** 容器结构版本,当前 3 */
+  version: number
+  /** 全部会话;展示层按 updatedAt 倒序 */
+  sessions: StoredSession[]
+  /** 活跃会话 id。null = 「新会话」占位(还没发过消息,首次落盘才真正建档 —— 懒建档)。
+   *  守卫保证它指向的会话必然存在于 sessions(悬空指针在读取时修正为 null) */
+  activeId: string | null
 }

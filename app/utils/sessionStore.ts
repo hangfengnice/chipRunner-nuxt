@@ -2,15 +2,20 @@
 // 数据形状一律以 app/types/session.ts 的契约为准,这里只做搬运和校验。
 // 放在 utils/ 下会像 composables/ 一样被 Nuxt 自动导入,使用处不需要 import。
 
-import type { StoredMessage, StoredSession } from '~/types/session'
+import type { StoredMessage, StoredSession, StoredSessions } from '~/types/session'
 // StoredToolCall 不直接 import:守卫里用 StoredMessage['toolCalls'] 索引取型,
 // 契约改 toolCalls 类型时这里自动跟上,少一处要同步的地方
 
 const STORAGE_KEY = 'chiprunner:session'
 
-/** 当前代码认识的会话结构版本。契约加/删字段时 +1,loadSession 靠它决定迁移还是丢弃
- *  v2 = StoredMessage 新增可选 toolCalls(v1 数据天然兼容,见 loadSession 的迁移分支) */
-export const SESSION_VERSION = 2
+/** 当前代码认识的容器结构版本。v3 = 多会话容器 { sessions, activeId }(演进史见契约注释) */
+export const SESSION_VERSION = 3
+
+/** 读取结果:守卫/迁移后的干净数据。坏数据一律折叠成「空」,不连累聊天本体 */
+export interface LoadedSessions {
+  sessions: StoredSession[]
+  activeId: string | null
+}
 
 /** 类型守卫:v 是不是一条合法的持久化消息。「v is X」写法让 TS 在 if 之后把 v 当 X 用 */
 function isStoredMessage(v: unknown): v is StoredMessage {
@@ -38,7 +43,7 @@ function isStoredToolCallArray(v: unknown): v is StoredMessage['toolCalls'] {
   })
 }
 
-/** localStorage 是用户可随意改的外部输入,和 API 响应一样不可信,进系统前必须验形 */
+/** 单个会话条目的形状(v3:没有 version 字段 —— 它上移到容器顶层了) */
 function isStoredSession(v: unknown): v is StoredSession {
   if (typeof v !== 'object' || v === null) return false
   const s = v as Record<string, unknown>
@@ -46,60 +51,81 @@ function isStoredSession(v: unknown): v is StoredSession {
     typeof s.id === 'string' &&
     typeof s.createdAt === 'string' &&
     typeof s.updatedAt === 'string' &&
-    typeof s.version === 'number' &&
     Array.isArray(s.messages) &&
     s.messages.every(isStoredMessage)
   )
 }
 
-/** 读取并校验;坏数据一律当「没有会话」处理 —— 持久化坏了不能连累聊天本体 */
-export function loadSession(): StoredSession | null {
+/** v3 容器形状:根对象是 { version: 3, sessions, activeId } */
+function isStoredSessions(v: unknown): v is StoredSessions {
+  if (typeof v !== 'object' || v === null) return false
+  const s = v as Record<string, unknown>
+  return (
+    s.version === SESSION_VERSION &&
+    Array.isArray(s.sessions) &&
+    s.sessions.every(isStoredSession) &&
+    (s.activeId === null || typeof s.activeId === 'string')
+  )
+}
+
+/**
+ * 旧版根对象(v1/v2 共用此形状):根就是「单个会话」,带 version 字段(1 或 2)。
+ * v1 和 v2 的消息结构互相兼容(v2 只是加了可选 toolCalls),这里一并放行
+ */
+function isLegacySession(v: unknown): v is Omit<StoredSession, 'messages'> & {
+  version: number
+  messages: StoredMessage[]
+} {
+  return isStoredSession(v) && typeof (v as { version: unknown }).version === 'number'
+}
+
+/** localStorage 是用户可随意改的外部输入,和 API 响应一样不可信,进系统前必须验形 */
+export function loadSessions(): LoadedSessions {
   // SSR 期没有 localStorage(那是在用户浏览器里),Nuxt 里用 import.meta.server 判断运行端
-  if (import.meta.server) return null
+  if (import.meta.server) return { sessions: [], activeId: null }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
+    if (!raw) return { sessions: [], activeId: null }
     // JSON.parse 只承诺给你个 any,立刻收进 unknown,不让污染流出去
     const parsed: unknown = JSON.parse(raw)
-    if (!isStoredSession(parsed)) {
-      console.warn('[sessionStore] 本地会话结构不合法,已忽略')
-      return null
+
+    if (isStoredSessions(parsed)) {
+      // 悬空指针防御:activeId 指向的会话不存在(比如手改过 localStorage)→ 修正为 null。
+      // 单 key 整包写入本来保证了一致性,这里是给「外部篡改」留的最后一道闸
+      const activeId = parsed.sessions.some((s) => s.id === parsed.activeId)
+        ? parsed.activeId
+        : null
+      return { sessions: parsed.sessions, activeId }
     }
-    if (parsed.version !== SESSION_VERSION) {
-      // v1 → v2:v2 只是在消息上加了【可选】toolCalls,老数据天然满足新形状,
-      // 迁移 = 把版本号改成 2 放行(不是所有升级都这么便宜:一旦有字段换名/换类型,
-      // 这里就得逐条改写数据,或者像下面一样丢弃)
-      if (parsed.version === 1) {
-        parsed.version = SESSION_VERSION
-      } else {
-        console.warn(
-          `[sessionStore] 会话版本不匹配(数据 v${parsed.version},代码 v${SESSION_VERSION}),已丢弃`,
-        )
-        return null
-      }
+
+    // ── v1/v2 → v3 迁移:结构重排,不能像 v1→v2 那样改个号放行 ──
+    // 旧根对象是单个会话 → 包一层:{ sessions: [旧], activeId: 旧.id },
+    // 同时剥掉会话内已废弃的 version 字段(版本号从此由容器顶层统一表达)。
+    // 迁移只发生在读取时,下次落盘写出的就是 v3 形状 —— 老用户零感知
+    if (isLegacySession(parsed)) {
+      const { version: _version, ...session } = parsed
+      console.warn(
+        `[sessionStore] 检测到 v${parsed.version} 单会话数据,已迁移为 v3 多会话容器`,
+      )
+      return { sessions: [session], activeId: session.id }
     }
-    return parsed
+
+    console.warn('[sessionStore] 本地会话结构不合法,已忽略')
+    return { sessions: [], activeId: null }
   } catch (e) {
     console.warn('[sessionStore] 读取本地会话失败', e)
-    return null
+    return { sessions: [], activeId: null }
   }
 }
 
-export function saveSession(session: StoredSession): void {
+/** 整包写入。单 key 的意义:activeId 和 sessions 一次 setItem 原子落盘,永不一致性分裂 */
+export function saveSessions(sessions: StoredSession[], activeId: string | null): void {
   if (import.meta.server) return
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+    const root: StoredSessions = { version: SESSION_VERSION, sessions, activeId }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(root))
   } catch (e) {
     // 隐身模式 / 存储配额满:存不上就算了,不影响这次聊天
     console.warn('[sessionStore] 写入本地会话失败', e)
-  }
-}
-
-export function clearSession(): void {
-  if (import.meta.server) return
-  try {
-    localStorage.removeItem(STORAGE_KEY)
-  } catch {
-    // 清不掉不致命,下次 save 会整体覆盖
   }
 }

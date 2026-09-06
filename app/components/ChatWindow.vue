@@ -1,6 +1,43 @@
 <script setup lang="ts">
 // 只负责展示和收集输入,所有协议/网络逻辑都在 useChat 里(CLAUDE.md 硬性边界)
-const { messages, streaming, send, stop, reset, trimmedCount } = useChat()
+const {
+  messages,
+  streaming,
+  send,
+  stop,
+  trimmedCount,
+  sessions,
+  activeId,
+  switchSession,
+  newSession,
+  deleteSession,
+} = useChat()
+
+// 会话列表展示序:最近更新的在最前。ISO 8601 字典序 = 时间序,直接 localeCompare,
+// 不用转 Date —— 当初契约选 ISO 字符串就是为这一刻
+const sortedSessions = computed(() =>
+  [...sessions.value].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+)
+
+// 会话标题:派生数据不落盘(和 reasoning 不持久化同一哲学)——
+// 首条 user 消息截断而来,存了反而要维护「标题和内容一致」这条没人遵守的约束
+function titleOf(s: { messages: { role: string; content: string }[] }): string {
+  const first = s.messages.find((m) => m.role === 'user')
+  const text = first?.content.replace(/\s+/g, ' ').trim() ?? ''
+  return text ? (text.length > 16 ? text.slice(0, 16) + '…' : text) : '新对话'
+}
+
+// 'MM-DD HH:mm',手写两个 pad 就够,不为此引日期库
+function timeLabel(iso: string): string {
+  const d = new Date(iso)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+// 删除确认:原生 confirm,学习项目不引 UI 库;删除不可恢复,值得一次显式确认
+function askDelete(id: string) {
+  if (confirm('删除这个会话?本地记录将一并清除,不可恢复。')) deleteSession(id)
+}
 
 // ──【正式版 B】useFetch:Nuxt 数据层(和被替换的对照版 A 的差异见实现记录文档)──
 // ① setup 顶层调用(不是 onMounted)→ SSR 期服务端就把数据取好,HTML 直出
@@ -37,14 +74,37 @@ watch(
 </script>
 
 <template>
-  <div class="chat">
+  <div class="chat-window">
+    <!-- 会话侧栏:列表 + 新建/删除。只消费 useChat 暴露的数据和动作,不碰持久化 -->
+    <aside class="sidebar">
+      <button class="new-btn" :disabled="streaming" @click="newSession">＋ 新会话</button>
+      <div class="session-list">
+        <p v-if="!sortedSessions.length" class="session-empty">还没有历史会话</p>
+        <div
+          v-for="s in sortedSessions"
+          :key="s.id"
+          class="session-item"
+          :class="{ active: s.id === activeId }"
+          role="button"
+          @click="switchSession(s.id)"
+        >
+          <span class="session-title">{{ titleOf(s) }}</span>
+          <span class="session-time">{{ timeLabel(s.updatedAt) }}</span>
+          <!-- .stop:删除是条目上的独立动作,不能冒泡成「切换到这个会话」 -->
+          <button class="session-del" :disabled="streaming" @click.stop="askDelete(s.id)">
+            ×
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="chat">
     <header class="chat-header">
       <div>
         <h1>chipRunner</h1>
         <span class="hint">GLM 流式对话 · Enter 发送,Shift + Enter 换行</span>
         <p v-if="statusText" class="status-line">{{ statusText }}</p>
       </div>
-      <button v-if="messages.length" class="ghost-btn" @click="reset">清空</button>
     </header>
 
     <div ref="listRef" class="chat-list">
@@ -105,18 +165,148 @@ watch(
       <button v-if="streaming" class="stop-btn" @click="stop">停止</button>
       <button v-else class="send-btn" :disabled="!draft.trim()" @click="handleSend">发送</button>
     </footer>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.chat {
+/* 双栏外壳:左侧会话栏 + 右侧聊天主区。居中和限宽从 .chat 上移到这里 */
+.chat-window {
+  display: flex;
+  height: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+}
+
+/* ── 会话侧栏 ── */
+.sidebar {
+  width: 216px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  max-width: 760px;
-  margin: 0 auto;
+  gap: 10px;
+  padding: 14px 10px;
+  border-right: 1px solid #e4e7ec;
+  overflow-y: auto;
+}
+.new-btn {
+  border: 1px dashed #c9cdd4;
+  background: none;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 13px;
+  color: #4e5969;
+  cursor: pointer;
+}
+.new-btn:hover:not(:disabled) {
+  border-color: #3370ff;
+  color: #3370ff;
+}
+.new-btn:disabled,
+.session-del:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.session-empty {
+  font-size: 12px;
+  color: #86909c;
+  text-align: center;
+  padding: 12px 0;
+}
+.session-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 28px 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.session-item:hover {
+  background: #f2f3f5;
+}
+.session-item.active {
+  background: #eef3ff;
+}
+.session-title {
+  font-size: 13px;
+  color: #1f2329;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-time {
+  font-size: 11px;
+  color: #86909c;
+}
+/* 删除按钮平时藏起来,悬停条目才出现 —— 列表保持视觉安静 */
+.session-del {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: #86909c;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  visibility: hidden;
+}
+.session-item:hover .session-del {
+  visibility: visible;
+}
+.session-del:hover {
+  background: #f53f3f;
+  color: #fff;
+}
+
+/* ── 聊天主区(原 .chat,限宽职责交给外壳)── */
+.chat {
+  flex: 1;
+  min-width: 0; /* flex 子项默认 min-width:auto,长内容会把布局撑破,这里必须显式放开 */
+  display: flex;
+  flex-direction: column;
   padding: 16px;
   gap: 12px;
+}
+
+/* 窄屏:侧栏从左列变成顶部横条,条目横向滚动 —— 手机上不占半屏 */
+@media (max-width: 700px) {
+  .chat-window {
+    flex-direction: column;
+  }
+  .sidebar {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-right: none;
+    border-bottom: 1px solid #e4e7ec;
+    overflow-y: hidden;
+    overflow-x: auto;
+  }
+  .new-btn {
+    flex-shrink: 0;
+    padding: 6px 10px;
+  }
+  .session-list {
+    flex-direction: row;
+    gap: 6px;
+  }
+  .session-item {
+    flex-shrink: 0;
+    padding: 6px 24px 6px 10px;
+  }
 }
 
 .chat-header {
@@ -138,16 +328,6 @@ watch(
   font-size: 11px;
   color: #86909c;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-.ghost-btn {
-  border: none;
-  background: none;
-  color: #86909c;
-  cursor: pointer;
-  font-size: 13px;
-}
-.ghost-btn:hover {
-  color: #1f2329;
 }
 
 .chat-list {
