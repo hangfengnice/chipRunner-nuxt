@@ -269,7 +269,7 @@ export function useChat() {
       sessions.value[idx] = { ...sessions.value[idx]!, updatedAt: now, messages: stored }
     } else {
       const created: StoredSession = {
-        id: crypto.randomUUID(),
+        id: newSessionId(),
         createdAt: now,
         updatedAt: now,
         messages: stored,

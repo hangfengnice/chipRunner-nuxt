@@ -79,6 +79,19 @@ function isLegacySession(v: unknown): v is Omit<StoredSession, 'messages'> & {
   return isStoredSession(v) && typeof (v as { version: unknown }).version === 'number'
 }
 
+/** 生成会话 id。坑(公网实测):crypto.randomUUID 是 **secure-context-only** API,
+ *  只在 HTTPS 或 localhost 下存在 —— dev/本地生产永远炸不出来,HTTP 公网 IP 上一到
+ *  persist 就 TypeError,会话根本建不起来。getRandomValues 不受安全上下文限制,
+ *  用它手搓一段 RFC 4122 v4 兜底(版本位和变体位按规范钉死,形状与 randomUUID 一致) */
+export function newSessionId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40 // version 4
+  b[8] = (b[8] & 0x3f) | 0x80 // variant 10xx
+  const hex = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 /** localStorage 是用户可随意改的外部输入,和 API 响应一样不可信,进系统前必须验形 */
 export function loadSessions(): LoadedSessions {
   // SSR 期没有 localStorage(那是在用户浏览器里),Nuxt 里用 import.meta.server 判断运行端

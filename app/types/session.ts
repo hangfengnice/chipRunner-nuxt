@@ -35,7 +35,8 @@ export interface StoredMessage {
 
 /** 存进 localStorage 的单个会话(v3:多会话容器的一个条目,不再是根对象) */
 export interface StoredSession {
-  /** crypto.randomUUID() 生成,浏览器原生,零依赖 */
+  /** newSessionId() 生成(sessionStore):randomUUID 优先,非安全上下文(HTTP 公网)
+   *  下手搓 RFC 4122 v4 兜底 —— secure-context 坑见该函数注释 */
   id: string
   /** ISO 8601(new Date().toISOString()):devtools 里直接能读懂;且字典序 = 时间序,排序不用转格式 */
   createdAt: string
