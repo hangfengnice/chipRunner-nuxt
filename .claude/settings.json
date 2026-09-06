@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm dev *)",
+      "Bash(pnpm build *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(curl *)",
+      "Bash(mdfind *)",
+      "mcp__chrome-devtools",
+      "mcp__context7",
+      "WebFetch",
+      "WebSearch",
+      "Edit",
+      "Write"
+    ]
+  }
+}
