@@ -148,6 +148,7 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **派生数据不落盘**:侧栏标题 = 首条 user 消息截断;存了就要维护一致性约束,派生永远新鲜(和 reasoning 不持久化同一哲学)
 - **ISO 8601 的红利兑现**:字典序 = 时间序,列表排序直接 localeCompare,当初选字符串格式就是为这一天
 - **同 tick 读 DOM 的时序陷阱**:click 后立刻查 .active 读到旧状态 —— Vue 渲染是批处理,验证响应式 UI 要等下一拍(实测两次踩中)
+- **secure-context API 的层级陷阱**:`crypto.randomUUID` 只在 HTTPS/localhost 暴露,HTTP 公网 IP 下 undefined —— dev 全绿、公网 persist 就炸;`getRandomValues` 不受限,手搓 UUID v4 兜底。验证要多深取决于坑藏在哪层:curl 层(fetch baseURL)、本地浏览器层(本坑)、公网层
 
 ### Vue / 浏览器篇
 
