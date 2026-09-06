@@ -12,19 +12,25 @@
 
 ## 技术栈与目录职责
 
-- Nuxt 4(`app/` 是前端源码根)+ Vue 3 + TypeScript,Nitro 提供 `server/api`
-- `app/app.vue` — 页面外壳与全局样式
+- Nuxt 4(`app/` 是前端源码根)+ Vue 3 + TypeScript,Nitro 提供 `server/api`,`shared/` 目录两端共享
+- `app/app.vue` — 总入口:NuxtLayout + NuxtPage 双出口 + 全局样式(壳在 layouts/,拆分记录见路线图)
+- `app/layouts/default.vue` + `app/pages/`(index 对话 / about)— 导航壳与文件路由
 - `app/components/ChatWindow.vue` — 聊天界面,只管展示和收集输入
 - `app/components/ToolCard.vue` — 工具调用卡片:四态状态机可视化,只展示不执行
 - `app/composables/useChat.ts` — 聊天状态机 + agent loop,**全项目唯一允许解析 SSE 协议的地方**
-- `app/utils/tools.ts` — 工具的声明+实现同居(声明发给模型,实现在浏览器本地执行)
-- `server/api/chat.post.ts` — SSE 网关:校验入参、调 GLM 的 **Anthropic 兼容端点**、流式转发;**密钥只在这里读取**
-- `.env` — NUXT_GLM_API_KEY 等(NUXT_ 前缀 = 注入 runtimeConfig),永不进仓库
+- 工具的声明/实现分居:`shared/toolDefs.ts` 持**声明**(两端共享的唯一事实源 —— server 是独立构建够不着 app/ 的自动导入,跨端共享必须走 shared/);`app/utils/tools.ts` 持**实现**(execute 只在浏览器执行)
+- `app/types/session.ts` — 持久化类型契约;`app/utils/` 其余(markdown 渲染 / sessionStore 落盘 / contextTrim 裁剪)均为纯函数
+- `server/api/chat.post.ts` — SSE 网关:校验入参、调 GLM 的 **Anthropic 兼容端点**、流式转发;**密钥只在这里读取**。旁边:`status.get.ts`(状态面板数据)、`server/middleware/`(`log.ts` 访问日志 + `rateLimit.ts` 对 /api/chat 限流,每 IP 滑动窗口 20 次/分钟,先于网关拦截)
+- `deploy.sh` + `deploy/` — 一键部署到阿里云 ECS(幂等):build → rsync .output → pm2(`ecosystem.config.cjs`,**必须 .cjs**,pm2 读不出 type:module 包里的 ESM 配置)→ nginx 增量 include(`/chat/` 反代,SSE 要 `proxy_buffering off`);密钥只在服务器端 `production.env`,永不进仓库
+- `.env` — NUXT_GLM_API_KEY 等(NUXT_ 前缀 = 注入 runtimeConfig,全量清单与注释见 `.env.example`),永不进仓库
 
 ## 常用命令
 
 - `pnpm dev` — 开发服务器,默认 http://localhost:3000
-- `pnpm build` — 生产构建(结构性改动后跑一次,确认能过)
+- `pnpm build` — 生产构建(结构性改动后跑一次,确认能过);`pnpm preview` — 本地预览生产构建
+- 生产模式运行:`PORT=4000 NUXT_GLM_API_KEY=xxx node .output/server/index.mjs` —— **坑:生产不读 `.env`**(dev 读它是 Nuxt CLI 的便利,生产只认进程环境变量),细节见 `docs/部署指南.md`
+- `./deploy.sh` — 一键部署到阿里云 ECS(线上 `http://112.124.38.17/chat/`,幂等可重复跑);改部署相关的东西后重新执行即生效
+- **没有 lint / 测试脚本**(package.json 只有 dev/build/generate/preview)—— 验证方式就是 `pnpm dev` 手动交互或 `curl` 打 `/api/chat`,不要去找测试命令
 
 ## 硬性边界(每次任务都必须遵守)
 
@@ -69,7 +75,8 @@
 - [x] 状态面板 + useFetch 数据层(2026-08-29):`GET /api/status` + header 状态行;工具声明搬 `shared/toolDefs.ts`(两端共享,execute 留 app —— 可序列化 vs 函数的拆分线);**对照实验**:onMounted+fetch 版 SSR 空壳(curl 0 处数据)vs useFetch 版直出(HTML 含数据 + payload 复用 + 浏览器零二次请求实测);useHead 页面标题
 - [x] middleware / plugins 实装(2026-08-29,概念清单收官):server/middleware/log.ts(API 访问日志,连流式请求完整耗时都记)、app/middleware/nav.global.ts(导航日志)、app/plugins/boot.ts(双端启动时机);pages/about.vue + default.vue 壳共享导航(NuxtLink/文件路由二实战);**坑**:Nuxt 4 的 middleware/plugins 在 app/ 下不是项目根;函数名 defineNuxtRouteMiddleware(带 Nuxt);SSR 端 console 会转发到浏览器加 ssr: 前缀;水合时中间件再执行一次
 - [x] 真实天气 API(2026-08-29):get_weather 换 **open-meteo**(免费无 key、CORS 全开 → 浏览器直连,「密钥决定请求从哪端发」);两跳调用(地理编码→坐标→天气)让 running 态真实可见;WMO 代码→中文映射手写;AbortSignal.timeout 超时;失败路径实测:Floobnark → failed 卡片 + is_error 回传 → 模型优雅降级("虚构城市🤷");彩蛋:南极洲真有阿斯加德山脉(-32°C 多云);测 CORS 坑:必须带 Origin 头 GET,HEAD 测不出
-- [x] 部署上线·本地生产模式(2026-08-29):`pnpm build` 产物结构讲透(index.mjs 353B 入口壳 + chunks 524K 真身 = 免安装独立 Node 服务器);**坑:生产模式不读 .env**(dev 是 Nuxt CLI 的便利,生产只认进程环境变量,12-factor;实测无 env → hasApiKey:false → chat 500,有 env 全通);生产模式全链路实测通过(端口 4000 与 dev 3000 并存对照):SSR 直出/流式/真实天气工具/API 日志中间件全存活;**平台发布(Vercel/Zeabur/自有服务器)步骤+安全边界见 `docs/部署指南.md`,待用户选平台**
+- [x] 部署上线·本地生产模式(2026-08-29):`pnpm build` 产物结构讲透(index.mjs 353B 入口壳 + chunks 524K 真身 = 免安装独立 Node 服务器);**坑:生产模式不读 .env**(dev 是 Nuxt CLI 的便利,生产只认进程环境变量,12-factor;实测无 env → hasApiKey:false → chat 500,有 env 全通);生产模式全链路实测通过(端口 4000 与 dev 3000 并存对照):SSR 直出/流式/真实天气工具/API 日志中间件全存活
+- [x] 限流 + 公网上线(2026-09-06,阿里云 ECS):`server/middleware/rateLimit.ts` 每 IP 滑动窗口(默认 20 次/分钟,私有 runtimeConfig 可调;`getRequestIP` xForwardedFor 开关 + nginx 覆盖式 XFF = 真实 IP);部署形态:与 gaokao 静态站共住一台 ECS,nginx 80 端口**路径分流**(`/chat/` 反代 127.0.0.1:4321,`NUXT_APP_BASE_URL=/chat/` 子路径,安全组只开 80 所以不开新端口);pm2 常驻(`.cjs` 配置坑 + `--update-env` 坑);**7 个坑实录(含 sed 范围地址、proxy_pass 尾斜杠、SSE 必须关缓冲、裸 fetch 不认 baseURL)见 `docs/部署指南.md`**;公网全链路验证:SSR/流式计时(首字节≪总耗时)/真实天气/429 数学闭合/gaokao 回归全过;一键部署 `./deploy.sh`
 
 ### Nuxt 概念清单(第一次用,碰到就讲透,掌握打勾)
 - [x] app/ 目录结构 + components/composables 自动导入
@@ -79,3 +86,4 @@
 - [x] useFetch / useAsyncData(2026-08-29:状态面板实装 —— SSR 预取、payload 复用零二次请求、端到端类型;useFetch = useAsyncData + $fetch 的糖;聊天不适用:POST 流式和抽象不匹配)
 - [x] runtimeConfig(2026-08-23:私有/公共分区、NUXT_ 驼峰映射、env 注入值恒为 string 的坑)
 - [x] middleware / plugins(2026-08-29:server/middleware 每请求先于路由执行;app/middleware 导航守卫,.global 全局 vs 命名按需;plugin 双端各跑一次 —— 目录都在 app/ 下,Nuxt 4 坑)
+- [x] app.baseURL / NUXT_APP_BASE_URL(2026-09-06:子路径部署实测 —— 资源链接/NuxtLink/useFetch 自动带前缀,**裸 fetch 根绝对路径不认 baseURL** 要拿 `useRuntimeConfig().app.baseURL` 拼;Nitro 会把前缀剥掉,中间件 event.path 无前缀)

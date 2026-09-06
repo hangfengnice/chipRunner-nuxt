@@ -8,7 +8,8 @@
 > 状态面板的实现记录(含 onMounted vs useFetch 对照实验)见 [状态面板实现记录](./状态面板实现记录.md)(2026-08-29)。
 > middleware/plugins 的实现记录(含 Nuxt 4 目录坑)见 [middleware-plugins实现记录](./middleware-plugins实现记录.md)(2026-08-29)。
 > 真实天气工具的实现记录(含失败路径与阿斯加德彩蛋)见 [真实天气工具实现记录](./真实天气工具实现记录.md)(2026-08-29)。
-> 部署的踩坑实录与平台发布步骤见 [部署指南](./部署指南.md)(2026-08-29)。
+> 部署的踩坑实录与平台发布步骤见 [部署指南](./部署指南.md)(2026-09-06 上线阿里云 ECS 实录增补)。
+> 限流中间件的实现记录(含「不花额度的验证技巧」和公网 IP 桶数学闭合)见 [限流实现记录](./限流实现记录.md)(2026-09-06)。
 > 工作模式(2026-08-23 起):AI 全权推进 + 教学式讲解,用户看讲解和 diff 验收。
 
 ---
@@ -17,7 +18,7 @@
 
 Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic 兼容端点**(套餐只覆盖 `/api/anthropic`,OpenAI 端点 `/api/paas/v4` 走按量余额会报 1113——所以全链路走 Anthropic 协议,零成本)。
 
-全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)→ Tool Calling 卡片式呈现(agent loop + 四态卡片)→ 多轮上下文裁剪**。功能路线 7/7 完成,下一阶段方向待规划。
+全链路已通并实测:**SSE 流式渲染 → 中断 → reasoning 折叠 → 会话持久化 → runtimeConfig 配置注入 → Markdown 渲染(XSS 防御)→ Tool Calling 卡片式呈现(agent loop + 四态卡片)→ 多轮上下文裁剪**。功能路线全部完成,**2026-09-06 已上线公网**(`http://112.124.38.17/chat/`,阿里云 ECS + pm2 + nginx 路径分流,限流护栏同日上线)。
 
 ---
 
@@ -36,7 +37,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 | 状态面板 + useFetch | `dbc5479` | SSR 预取、payload 复用、shared/ 目录、端到端类型 |
 | middleware / plugins | `184186e` | 三种中间件的时序、双端 plugin、Nuxt 4 目录坑 |
 | 真实天气 API | `6644206` | 浏览器直连决策、两跳调用、WMO 映射、失败路径 |
-| 部署上线·本地生产模式 | 本次 | 产物结构、生产不读 .env、preset |
+| 部署上线·本地生产模式 | `3acd58e 前` | 产物结构、生产不读 .env、preset |
+| 限流中间件 + 公网上线(ECS) | 本次 | 滑动窗口、XFF 真实 IP、pm2/nginx/SSE 反代全家桶,详见部署指南实录 |
 
 ---
 
@@ -111,12 +113,27 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **失败路径闭环**:城市查不到 → throw → failed 卡片 + `is_error: true` 回传 → 模型优雅降级(实测:Floobnark → "虚构城市 🤷")
 - **Network 是 agent loop 的显微镜**:每轮工具调用 = POST /api/chat → geocoding → forecast → POST /api/chat 清晰可见;失败时只有一跳
 
-### 构建与部署篇(.output / Nitro preset)
+### 构建与部署篇(.output / Nitro preset / nginx / pm2)
 
 - **产物结构**:整个应用打成免安装独立 Node 服务器 —— index.mjs 只是 353B 入口壳,re-export chunks/ 里的真身(524K,含我们的 server/api 与中间件);public/_nuxt 前端静态资源带 content hash 可永久缓存
 - **生产模式不读 .env(实测大坑)**:dev 自动加载 .env 是 Nuxt CLI 的开发便利;生产的 node 进程只认进程环境变量(12-factor「配置来自环境」)。无 env 后果:服务照常启动 → hasApiKey:false → chat 500(防御性检查给出可读错误)
 - **preset 概念**:nitro.json 的部署目标(node-server / vercel / cloudflare…),不同平台产物不同;Vercel 自动换 preset 重构建,不用手动管
-- **公网安全边界**:无 rate limit/鉴权 = API key 替全网付费;server/middleware 正是将来补 rate limit 的位置
+- **子路径部署与 baseURL**:`NUXT_APP_BASE_URL=/chat/` 运行时生效(资源链接自动变 /chat/_nuxt/*,NuxtLink 自动带前缀,useFetch 自动带);**裸 `fetch('/api/chat')` 是根绝对路径不认 baseURL**,要拿 `useRuntimeConfig().app.baseURL` 自己拼 —— curl 测不出,只有真浏览器暴露
+- **SSE 过 nginx 必须关缓冲**:`proxy_buffering off`,否则流式退化成「卡半天一次全出」;计时验证法:首字节时间远小于总耗时 = 真流式
+- **`proxy_pass` 尾斜杠**:`http://host:4321;` 原样转发 URI,`http://host:4321/;` 会剥掉 location 前缀 —— 一字符之差,应用全 404
+- **两个 server 块不能共用 `server_name _`**:后者被静默忽略;路径分流必须在同一 server 块内 include
+- **pm2 的坑 ×2**:ecosystem 配置在 `"type":"module"` 包里必须 `.cjs`(pm2 内部 CJS require 读不出 .mjs 的 ESM 导出);改了环境变量 reload 要带 `--update-env`(pm2 缓存第一次的环境)
+- **sed 范围地址坑**:`0,/^}/i` 的 `0,` 把地址变范围,`i` 对范围内每行都插(一次插出 11 个 include);单地址 `/^}/i` 才是插一次。改配置先备份 + `nginx -t` 过了才 reload = 坏配置伤不到线上
+- **改别人共住的服务器**:动手前留基线(gaokao 站 200/460B),改完对比回归;只做增量(include 一行),不重写别人的配置
+
+### 限流篇(server/middleware/rateLimit.ts,2026-09-06)
+
+- **拦在路由之前**:Nitro 中间件抛 429,请求到不了网关,GLM 零花费 —— 限流的意义就是位置
+- **滑动窗口 vs 固定窗口/令牌桶**:固定窗口整点边界突发 ×2;令牌桶反向(允许突发);存时间戳数组而非计数器,「往回看 60s 内的次数」天然滑动
+- **getRequestIP 的 xForwardedFor 开关**:直连取 socket 对端、有 XFF 优先取 —— 一个参数覆盖 dev 和反代;配套 nginx 覆盖式 `$remote_addr`(追加式 `$proxy_add_x_forwarded_for` 会留伪造值在头部,防不住刷)
+- **进程内存计数的边界**:单 pm2 实例精确;多实例各自计数 = 限流变松而非失效,标准答案是 Redis(到那天再学)
+- **不花额度的验证技巧**:非法 body 在网关 400,但中间件先于网关 —— 400 照常计数,用 400 打窗口零成本
+- **公网 IP 桶的数学闭合**:浏览器对话占 2 次 + curl 18 次 = 第 19 次 429 —— 提前 2 次不是 bug,是 XFF 链路真实生效的证据
 
 ### Vue / 浏览器篇
 
@@ -177,7 +194,8 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 ### 4. 远期候选(做不做到时候再定)
 
 - 多会话列表(StoredSession 的 id/version 字段就是为这天铺的路)
-- 部署实战:preset、生产环境变量注入 runtimeConfig(验证「运行时配置」的真正价值)
+- ~~部署实战~~ ✅ 2026-09-06 上线阿里云 ECS(preset、生产环境变量、nginx、pm2 全踩过,见部署指南实录)
+- 域名 + HTTPS(Caddy 或 certbot)、鉴权、多实例(Redis 限流)、图片输入 vision、vitest 给纯函数补单测
 
 ---
 

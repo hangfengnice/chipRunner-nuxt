@@ -25,6 +25,7 @@ pnpm dev               # http://localhost:3000
 - **会话持久化**:localStorage,带类型契约与版本迁移(v1→v2 零成本)
 - **多轮上下文裁剪**:近似 token 估算,超预算保留最长后缀,工具调用对永不撕裂
 - **状态面板**:useFetch SSR 直出(模型/预算/工具清单),客户端零二次请求
+- **限流护栏**:每 IP 滑动窗口(默认 20 次/分钟),超限 429 带中文提示
 
 ## 目录结构
 
@@ -38,9 +39,10 @@ app/                    前端源码根(Nuxt 4 srcDir)
 ├── middleware/ plugins/  路由中间件、启动插件
 server/
 ├── api/                chat.post.ts(SSE 网关,密钥唯一读取点)、status.get.ts
-└── middleware/log.ts   API 访问日志
+└── middleware/         log.ts(访问日志)、rateLimit.ts(/api/chat 限流,超限 429)
 shared/toolDefs.ts      工具声明(前后端共享)
-docs/                   学习地图 + 全景梳理 + 6 份实现记录 + 部署指南
+deploy.sh + deploy/     一键部署到 ECS:pm2 清单 + nginx 反代配置
+docs/                   学习地图 + 全景梳理 + 7 份实现记录 + 部署指南
 ```
 
 ## 文档(建议阅读顺序)
@@ -58,6 +60,7 @@ docs/                   学习地图 + 全景梳理 + 6 份实现记录 + 部署
 pnpm dev       # 开发服务器
 pnpm build     # 生产构建(产物 .output/,免安装独立 Node 服务器)
 pnpm preview   # 预览生产构建
+./deploy.sh    # 一键部署到阿里云 ECS(幂等):build → rsync → pm2 → nginx → 健康检查
 ```
 
 生产模式注意:**不读 `.env`**(那是 dev 的便利),环境变量要显式注入:
@@ -65,5 +68,8 @@ pnpm preview   # 预览生产构建
 
 ## 部署
 
-Vercel / Zeabaur / 自有服务器三路步骤与环境变量清单见 [docs/部署指南.md](docs/部署指南.md)。
-公网发布前请读指南里的安全边界一节(无 rate limit,API key 替访问者付费)。
+**已上线(2026-09-06)**:<http://112.124.38.17/chat/> —— 阿里云 ECS + pm2 常驻 +
+nginx 路径分流(与同机的静态站共用 80 端口),SSE 反代关缓冲、限流按真实 IP 计数。
+完整实录(含 7 个坑)与环境变量清单见 [docs/部署指南.md](docs/部署指南.md);
+Vercel / Zeabur 备选路线也在里面。公网开放 = API key 替访问者付费,已有限流护栏
+(每 IP 20 次/分钟),建议配 GLM 额度告警。
