@@ -19,5 +19,12 @@ export default defineNuxtConfig({
       // 演示/调试裁剪:env 设 NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS=小值 即可触发
       chatMaxContextTokens: 16000,
     },
+    // /api/chat 限流参数(私有区:只有 server/middleware/rateLimit.ts 用,前端不需要知道)。
+    // 公网部署的护栏 —— 每次 chat 调用都在花 GLM 的钱。env 覆盖:NUXT_RATE_LIMIT_MAX /
+    // NUXT_RATE_LIMIT_WINDOW_MS(注入后恒 string,中间件里 Number() 防御)
+    rateLimit: {
+      max: 20,
+      windowMs: 60_000,
+    },
   },
 })

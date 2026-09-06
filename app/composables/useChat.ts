@@ -219,6 +219,12 @@ export function useChat() {
   // (NUXT_PUBLIC_CHAT_MAX_CONTEXT_TOKENS=800 → "800"),Number() 防御不能省
   const contextBudget = Number(useRuntimeConfig().public.chatMaxContextTokens) || 16000
 
+  // 应用的部署前缀:dev/根路径部署时是 '/',挂在 /chat/ 子路径时是 '/chat/'。
+  // 裸 fetch('/api/chat') 是「根绝对路径」,不认 baseURL —— 浏览器会打到不带前缀的
+  // /api/chat 去(被 nginx 分流到别的站)。useFetch 会自动带前缀,但流式 POST 用不了它,
+  // 手动 fetch 就得自己拼。app.baseURL 是 Nuxt 官方给的前缀来源(随 NUXT_APP_BASE_URL 变)
+  const appBase = useRuntimeConfig().app.baseURL
+
   // 当前持久化会话。null = 没有历史可恢复;id/createdAt 在首次落盘时定下,之后一直复用
   let session: StoredSession | null = null
 
@@ -287,7 +293,7 @@ export function useChat() {
           history = trimmed.kept
         }
 
-        const res = await fetch('/api/chat', {
+        const res = await fetch(`${appBase}api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ messages: history, tools: toolDeclarations() }),
