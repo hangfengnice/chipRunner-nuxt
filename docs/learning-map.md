@@ -126,7 +126,7 @@ Nuxt 4 + Vue 3 + Nitro 的 AI 流式对话应用,接智谱 GLM 的 **Anthropic �
 - **两个 server 块不能共用 `server_name _`**:后者被静默忽略;路径分流必须在同一 server 块内 include
 - **pm2 的坑 ×2**:ecosystem 配置在 `"type":"module"` 包里必须 `.cjs`(pm2 内部 CJS require 读不出 .mjs 的 ESM 导出);改了环境变量 reload 要带 `--update-env`(pm2 缓存第一次的环境)
 - **sed 范围地址坑**:`0,/^}/i` 的 `0,` 把地址变范围,`i` 对范围内每行都插(一次插出 11 个 include);单地址 `/^}/i` 才是插一次。改配置先备份 + `nginx -t` 过了才 reload = 坏配置伤不到线上
-- **改多应用共住的服务器**:动手前留基线(同机静态站 200/460B),改完对比回归;只做增量(include 一行),不重写别人的配置
+- **改多应用共住的服务器**:动手前留基线(tracking-ui 站 200/460B),改完对比回归;只做增量(include 一行),不重写别人的配置
 
 ### 限流篇(server/middleware/rateLimit.ts,2026-09-06)
 

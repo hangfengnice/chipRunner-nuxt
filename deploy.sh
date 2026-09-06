@@ -4,11 +4,11 @@
 # 本项目是 SSR + Node 后端(SSE 网关、密钥都在服务端),必须常驻 Node 进程 + nginx 反代。
 #
 # 幂等:重复执行安全(有标记的不重复插、pm2 startOrReload、rsync --delete 同步)。
-# 边界:不碰 /var/www/html(同机已有的静态站)、不碰 /var/www/node-api(3000 端口应用)、
+# 边界:不碰 /var/www/html(tracking-ui 前端静态站)、不碰 /var/www/node-api(tracking-ui 的 state API 后端,3000 端口,pm2 里误名 chiprunner-state-api)、
 #       不改 default 站点已有内容(只在 server 块末尾增量插一行 include,插前备份)。
 set -e
 
-# ── 服务器配置(阿里云 ECS)──
+# ── 服务器配置(阿里云 ECS;机器主人是 tracking-ui 股票项目,本项目共住)──
 SERVER_IP="112.124.38.17"
 SERVER_USER="root"
 REMOTE_APP_DIR="/var/www/chiprunner"
